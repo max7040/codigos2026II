@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulador de memoria</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sobrio, técnico, de laboratorio; habla como un profesor que muestra la máquina por dentro.
+   IDEA: el mapa de memoria de un libro de Sistemas Operativos, pero vivo: una columna de direcciones que cambia en el tiempo.
+   PICTURE: la columna de memoria grande + el mapa memoria×tiempo; el rojo marca sólo lo que se desperdicia (fragmentación).
+   COLOUR and TYPE: blanco y negro absolutos, rojo como única señal; Schibsted Grotesk, cifras tabulares.
+   LAYOUT: panel de configuración a la izquierda, escenario a la derecha; abajo, bandas de análisis a todo el ancho. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0a0a0a);--ink:light-dark(#0a0a0a,#f2f2f2);--mut:light-dark(#686868,#9b9b9b);
+  --line:light-dark(#dcdcdc,#2b2b2b);--soft:light-dark(#f5f5f5,#141414);--free:light-dark(#ececec,#1d1d1d);
+  --red:light-dark(#d1001f,#ff3348);--redt:light-dark(rgba(209,0,31,.16),rgba(255,51,72,.24));
+  --pt:light-dark(#fff,#0a0a0a);
+  --p0:light-dark(#0a0a0a,#f2f2f2);--p1:light-dark(#4a4a4a,#bcbcbc);--p2:light-dark(#262626,#dcdcdc);
+  --p3:light-dark(#5e5e5e,#a5a5a5);--p4:light-dark(#363636,#cbcbcb);--p5:light-dark(#727272,#8f8f8f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk","Helvetica Neue",Arial,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+h1,h2,h3{margin:0;line-height:1.08;text-wrap:balance}
+h2{font-size:clamp(24px,3vw,32px);font-weight:800;letter-spacing:-.01em}
+h3{font-size:17px;font-weight:700}
+p{margin:.4em 0}
+.band{padding:clamp(24px,3.5vw,52px) max(4vw,16px)}
+.in{max-width:1400px;margin:0 auto}
+header.band{background:#0a0a0a;color:#f2f2f2;padding-block:28px 24px;border-bottom:1px solid #2b2b2b}
+header h1{font-size:clamp(30px,4.4vw,50px);font-weight:800;letter-spacing:-.02em}
+header h1 b{color:#ff3348;font-weight:800}
+header p{color:#b5b5b5;max-width:70ch;margin-top:10px}
+.lede{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:14px;font-size:14px;color:#b5b5b5}
+.lede span::before{content:"";display:inline-block;width:8px;height:8px;background:#ff3348;margin-right:8px;vertical-align:1px}
+.work{display:grid;grid-template-columns:380px minmax(0,1fr);gap:28px;align-items:start}
+@media(max-width:1060px){.work{grid-template-columns:minmax(0,1fr)}}
+aside{border:1px solid var(--line);background:var(--soft)}
+aside section{padding:18px 18px 20px;border-bottom:1px solid var(--line)}
+aside section:last-child{border-bottom:0}
+aside h3{margin-bottom:12px;display:flex;justify-content:space-between;align-items:baseline}
+aside h3 small{font-weight:400;color:var(--mut);font-size:13px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select,button{font:inherit;color:inherit}
+input[type=number],input[type=text],select{width:100%;height:44px;padding:0 10px;font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:0}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset:1px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--ink)}
+.seg button{height:44px;border:0;background:var(--bg);cursor:pointer;font-size:14px;border-right:1px solid var(--ink);padding:0 6px}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:700}
+.chk{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:14px;margin-top:12px;min-height:44px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--red)}
+.note{font-size:13px;color:var(--mut);margin-top:6px}
+.err{font-size:14px;color:var(--red);font-weight:700}
+.btn{height:44px;padding:0 14px;border:1px solid var(--ink);background:var(--bg);cursor:pointer;font-size:14px;font-weight:500}
+.btn:hover{background:var(--ink);color:var(--bg)}
+.btn.red{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ptab{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
+.ptab th:nth-child(1){width:21%}.ptab th:nth-child(2),.ptab th:nth-child(3){width:17%}.ptab th:nth-child(4){width:22%}.ptab th:nth-child(5){width:14%}.ptab th:nth-child(6){width:34px}
+.ptab th{font-weight:500;color:var(--mut);font-size:12px;text-align:left;padding:0 2px 4px}
+.ptab td{padding:2px}
+.ptab input{height:40px;padding:0 4px;font-size:15px;text-align:right}
+.ptab td:first-child input{text-align:left}
+.ptab .x{width:32px;height:38px;border:0;background:none;cursor:pointer;color:var(--mut);font-size:20px;line-height:1}
+.ptab .x:hover{color:var(--red)}
+.player{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;border:1px solid var(--ink);margin-bottom:18px}
+.player .btn{width:44px;padding:0;font-size:16px}
+.player input[type=range]{flex:1 1 180px;accent-color:var(--red);height:44px}
+.clock{font-size:30px;font-weight:800;min-width:5.6ch;line-height:1}
+.clock small{display:block;font-size:12px;font-weight:400;color:var(--mut)}
+.player select{width:auto}
+.stage{display:grid;grid-template-columns:minmax(280px,350px) minmax(0,1fr);gap:24px}
+@media(max-width:720px){.stage{grid-template-columns:minmax(0,1fr)}}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+#memf{height:560px;border:1px solid var(--line);background:var(--bg)}
+svg text{font-family:inherit;font-size:12px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line)}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{padding:12px 14px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:-1px}
+.kpi:nth-child(4n){border-right:0}
+.kpi h4{margin:0;font-size:13px;font-weight:500;color:var(--mut)}
+.kpi .v{font-size:clamp(26px,3vw,34px);font-weight:800;line-height:1.05;margin-top:4px;white-space:nowrap}
+.kpi .v small{font-size:15px;font-weight:500;color:var(--mut)}
+.kpi .s{font-size:13px;color:var(--mut);line-height:1.35;margin-top:2px}
+.kpi.r .v{color:var(--red)}
+.cbar{display:flex;height:30px;margin-top:16px;border:1px solid var(--ink)}
+.cbar span{height:100%}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;margin-top:8px;color:var(--mut)}
+.leg i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:6px;border:1px solid var(--line)}
+.c-os{background:var(--ink)}.c-us{background:var(--p3)}
+.c-in{background:repeating-linear-gradient(45deg,var(--red) 0 2px,var(--bg) 2px 6px)}
+.c-ex{background:var(--redt);outline:1px dashed var(--red);outline-offset:-1px}.c-fr{background:var(--free)}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:18px}
+.qs h4{margin:0 0 6px;font-size:13px;font-weight:500;color:var(--mut)}
+.chip{display:inline-block;padding:3px 9px;margin:0 4px 4px 0;border:1px solid var(--ink);font-size:14px;white-space:nowrap}
+.chip.on{background:var(--ink);color:var(--bg);font-weight:700}
+.chip.w{border-style:dashed}
+.chip.rj{border-color:var(--red);color:var(--red)}
+.empty{color:var(--mut);font-size:14px}
+.ev{list-style:none;padding:0;margin:0;font-size:14px}
+.ev li{padding:5px 0 5px 14px;border-bottom:1px solid var(--line);position:relative}
+.ev li::before{content:"";position:absolute;left:0;top:13px;width:6px;height:6px;background:var(--mut)}
+.ev li.fin::before,.ev li.rech::before,.ev li.comp::before{background:var(--red)}
+.ev li.rech{color:var(--red)}
+table.t{width:100%;border-collapse:collapse;font-size:14px}
+.t th{text-align:left;font-weight:500;color:var(--mut);font-size:13px;border-bottom:1px solid var(--ink);padding:8px 8px 6px;white-space:nowrap}
+.t td{padding:7px 8px;border-bottom:1px solid var(--line)}
+.t td.n,.t th.n{text-align:right;white-space:nowrap}
+.t tr.avg td{font-weight:700;border-top:1px solid var(--ink);border-bottom:0}
+.t .rd{color:var(--red);font-weight:700}
+.t tr.cur td:first-child{box-shadow:inset 3px 0 var(--red)}
+.t tbody tr.pick{cursor:pointer}.t tbody tr.pick:hover{background:var(--soft)}
+.sec{border-top:1px solid var(--line)}
+.sec .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:10px 24px;margin-bottom:16px}
+.sec .head p{color:var(--mut);max-width:70ch;margin:6px 0 0}
+#tlf,#arf{border:1px solid var(--line)}
+#arf{height:300px}
+.verdict{font-size:18px;margin:0 0 14px;max-width:80ch}
+.verdict b{color:var(--red)}
+.theory{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px 32px}
+.theory h3{margin-bottom:6px}
+.theory p{color:var(--mut);margin:0;font-size:15px}
+.theory code{font-family:inherit;font-weight:700;color:var(--ink)}
+.mini{font-size:13px;color:var(--mut)}
+footer{font-size:13px;color:var(--mut)}
+pre,.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start!important}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.cbar span{transition:width .35s ease}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <pattern id="hR" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" style="fill:var(--bg)"/><rect width="2.2" height="6" style="fill:var(--red)"/></pattern>
+</defs></svg>
+
+<header class="band"><div class="in">
+  <h1>Simulador de gestión de <b>espacio libre</b></h1>
+  <p>Planificación de procesos y asignación de memoria contigua con particiones fijas o dinámicas. Avanza instante por instante para ver dónde se carga cada proceso, qué espacio queda libre y cuánto se desperdicia por fragmentación.</p>
+  <div class="lede"><span>Sistemas Operativos · Exposición 2</span><span>FCFS · SJF · SRTF · Prioridad · Round Robin</span><span>Primer, mejor y peor ajuste</span></div>
+</div></header>
+
+<main class="band"><div class="in work">
+  <aside aria-label="Configuración">
+    <section>
+      <h3>Memoria <small id="userNote"></small></h3>
+      <div class="two">
+        <div><label for="total">Memoria total (KB)</label><input id="total" type="number" min="64" step="1"></div>
+        <div><label for="os">Sistema operativo (KB)</label><input id="os" type="number" min="0" step="1"></div>
+      </div>
+      <label>Tipo de particiones</label>
+      <div class="seg" id="mode"><button data-v="fixed">Fijas</button><button data-v="dynamic">Dinámicas</button></div>
+      <div id="fixedBox">
+        <label for="parts">Tamaños de las particiones (KB, en orden de dirección)</label>
+        <input id="parts" type="text" inputmode="numeric" autocomplete="off">
+        <div class="row" style="align-items:center"><span class="mini">Dividir en</span><input id="nparts" type="number" min="1" max="32" value="4" style="width:76px"><button class="btn" id="split" type="button">partes iguales</button></div>
+        <div class="note" id="partNote"></div>
+      </div>
+      <div id="dynBox">
+        <label class="chk"><input type="checkbox" id="compact"> Compactar cuando la fragmentación externa impida cargar un proceso</label>
+      </div>
+      <label>Política de ubicación</label>
+      <div class="seg" id="fit"><button data-v="first">Primer</button><button data-v="best">Mejor</button><button data-v="worst">Peor</button></div>
+      <label for="admit">Admisión a memoria</label>
+      <select id="admit"><option value="skip">Si el primero no cabe, se intenta con el siguiente</option><option value="strict">Estricta: el primero de la cola bloquea a los demás</option></select>
+    </section>
+    <section>
+      <h3>Planificación de CPU</h3>
+      <label for="sched">Algoritmo</label>
+      <select id="sched"></select>
+      <div id="qBox"><label for="q">Quantum (unidades de tiempo)</label><input id="q" type="number" min="1" step="1"></div>
+      <p class="note">La cola de espera de memoria se ordena con el mismo criterio del algoritmo.</p>
+    </section>
+    <section>
+      <h3>Procesos <small id="pcount"></small></h3>
+      <table class="ptab"><thead><tr><th>Nombre</th><th>Llegada</th><th>Ráfaga</th><th>KB</th><th>Prio.</th><th></th></tr></thead><tbody id="ptb"></tbody></table>
+      <div class="row"><button class="btn" id="add" type="button">+ Añadir</button><button class="btn" id="sample" type="button">Ejemplo</button><button class="btn" id="rand" type="button">Aleatorio</button></div>
+      <p class="note">Prioridad: el número menor es la prioridad más alta. Tiempo en unidades enteras.</p>
+      <div class="err" id="err" role="alert"></div>
+    </section>
+  </aside>
+
+  <section aria-label="Simulación">
+    <div class="player">
+      <div class="clock" aria-live="polite"><span id="tNow">t = 0</span><small id="tOf"></small></div>
+      <button class="btn" id="b0" type="button" aria-label="Inicio">⏮</button>
+      <button class="btn" id="bp" type="button" aria-label="Instante anterior">◀</button>
+      <button class="btn red" id="bplay" type="button" aria-label="Reproducir">▶</button>
+      <button class="btn" id="bn" type="button" aria-label="Instante siguiente">▶︎▏</button>
+      <button class="btn" id="be" type="button" aria-label="Final">⏭</button>
+      <input type="range" id="rng" min="0" value="0" aria-label="Instante de tiempo">
+      <select id="speed" aria-label="Velocidad"><option value="1300">Lento</option><option value="750" selected>Normal</option><option value="300">Rápido</option></select>
+    </div>
+    <div class="stage">
+      <div>
+        <div class="fig" id="memf"><svg id="mem" role="img" aria-label="Mapa de memoria en el instante actual"></svg></div>
+        <p class="mini" id="memCap" style="margin-top:6px"></p>
+      </div>
+      <div>
+        <div class="kpis" id="kpis"></div>
+        <div class="cbar" id="cbar" aria-hidden="true"></div>
+        <div class="leg"><span><i class="c-os"></i>Sistema operativo</span><span><i class="c-us"></i>Usado por procesos</span><span><i class="c-in"></i>Fragmentación interna</span><span><i class="c-ex"></i>Fragmentación externa</span><span><i class="c-fr"></i>Libre aprovechable</span></div>
+        <div class="qs" id="queues"></div>
+        <h3 style="margin:20px 0 6px">Eventos en este instante</h3>
+        <ul class="ev" id="events"></ul>
+        <h3 style="margin:20px 0 6px">Tabla de bloques de memoria</h3>
+        <div class="scroll"><table class="t stack" id="btab"></table></div>
+      </div>
+    </div>
+  </section>
+</div></main>
+
+<section class="band sec"><div class="in">
+  <div class="head"><div><h2>La memoria a lo largo del tiempo</h2><p>Cada columna es un instante: de arriba a abajo, las direcciones de memoria. Debajo, el diagrama de Gantt de cada proceso. Haz clic en una columna para saltar a ese instante.</p></div>
+  <div class="leg" style="margin:0"><span><i class="c-us"></i>Ejecutando</span><span><i style="border:1.5px solid var(--ink)"></i>Listo en memoria</span><span><i style="background:var(--mut);height:4px;vertical-align:3px"></i>Esperando memoria</span></div></div>
+  <div class="fig" id="tlf"><svg id="tl" role="img" aria-label="Mapa de memoria en el tiempo y diagrama de Gantt"></svg></div>
+</div></section>
+
+<section class="band sec"><div class="in">
+  <div class="head"><div><h2>Indicadores en cada instante</h2><p>Composición de la memoria total en porcentaje: lo que ocupa el sistema, lo que usan los procesos, lo que se pierde por fragmentación y lo que queda libre.</p></div>
+  <div class="leg" style="margin:0"><span><i class="c-os"></i>SO</span><span><i class="c-us"></i>Usado</span><span><i class="c-in"></i>Frag. interna</span><span><i class="c-ex"></i>Frag. externa</span><span><i class="c-fr"></i>Libre</span></div></div>
+  <div class="fig" id="arf"><svg id="ar" role="img" aria-label="Indicadores de memoria en el tiempo"></svg></div>
+  <div class="scroll" style="margin-top:18px"><table class="t" id="stab"></table></div>
+</div></section>
+
+<section class="band sec"><div class="in">
+  <div class="head"><div><h2>Resultados por proceso</h2><p id="sumLine"></p></div></div>
+  <div class="scroll"><table class="t stack" id="rtab"></table></div>
+</div></section>
+
+<section class="band sec"><div class="in">
+  <div class="head"><div><h2>Comparación de políticas</h2><p>Los mismos procesos y el mismo algoritmo de planificación, con las seis combinaciones de particiones y ajuste. En rojo, el mejor valor de cada columna. Haz clic en una fila para aplicarla.</p></div></div>
+  <p class="verdict" id="verdict"></p>
+  <div class="scroll"><table class="t stack" id="ctab"></table></div>
+</div></section>
+
+<section class="band sec"><div class="in">
+  <div class="head"><div><h2>Conceptos y fórmulas usadas</h2></div></div>
+  <div class="theory">
+    <div><h3>Particiones fijas</h3><p>La memoria de usuario se divide de antemano en particiones de tamaño fijo. Cada proceso ocupa una partición completa aunque necesite menos: el sobrante es <code>fragmentación interna</code>. Un proceso más grande que la mayor partición nunca puede cargarse.</p></div>
+    <div><h3>Particiones dinámicas</h3><p>Cada proceso recibe exactamente lo que pide; el hueco elegido se parte en dos. Al terminar, los huecos vecinos se fusionan. Con el tiempo quedan huecos pequeños dispersos: <code>fragmentación externa</code>. La compactación los junta moviendo los procesos.</p></div>
+    <div><h3>Primer, mejor y peor ajuste</h3><p><code>Primer</code>: el primer hueco (o partición) donde cabe, por dirección. <code>Mejor</code>: el hueco más pequeño donde cabe; deja restos mínimos. <code>Peor</code>: el hueco más grande; deja restos grandes que aún pueden servir.</p></div>
+    <div><h3>Fragmentación interna</h3><p><code>FI = Σ (tamaño del bloque asignado − tamaño del proceso)</code>. Sólo aparece con particiones fijas. Se muestra en KB y en % de la memoria total.</p></div>
+    <div><h3>Fragmentación externa</h3><p><code>FE = Σ huecos libres menores que el proceso más pequeño en espera</code>: memoria libre que ningún proceso en espera puede usar. Si no hay procesos esperando, FE = 0. El índice <code>1 − hueco mayor ÷ libre total</code> mide cuán dispersa está la memoria libre.</p></div>
+    <div><h3>Ocupado y libre</h3><p><code>Ocupado = SO + Σ bloques asignados</code> (incluye la fragmentación interna). <code>Libre = Σ huecos</code>. Los porcentajes se calculan sobre la memoria total; en cada instante suman 100 %.</p></div>
+    <div><h3>Planificación</h3><p>FCFS, SJF y Prioridad no expropian la CPU. SRTF y Prioridad expropiativa la quitan cuando llega a memoria un proceso mejor. Round Robin alterna con un quantum fijo. Sólo compiten por la CPU los procesos que ya están en memoria.</p></div>
+    <div><h3>Tiempos</h3><p><code>Retorno = fin − llegada</code>. <code>Espera = retorno − ráfaga</code> (incluye la espera por memoria). <code>Respuesta = primer uso de CPU − llegada</code>. Al terminar, un proceso libera su memoria en ese mismo instante.</p></div>
+  </div>
+</div></section>
+<footer class="band sec"><div class="in">Simulador didáctico de memoria contigua · Sistemas Operativos, Exposición 2. Funciona sin conexión; la configuración se recuerda en este navegador. Atajos: ← → para avanzar, barra espaciadora para reproducir.</div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SCHED={FCFS:'FCFS — primero en llegar',SJF:'SJF — trabajo más corto',SRTF:'SRTF — menor tiempo restante',PRIO:'Prioridad (no expropiativa)',PRIOP:'Prioridad (expropiativa)',RR:'Round Robin'};
+const FIT={first:'Primer ajuste',best:'Mejor ajuste',worst:'Peor ajuste'};
+const MODE={fixed:'Particiones fijas',dynamic:'Particiones dinámicas'};
+const KEY='so-exp2-memsim-v1';
+const SAMPLE=[['P1',0,5,200,3],['P2',1,3,90,1],['P3',2,6,300,4],['P4',3,2,60,2],['P5',4,4,150,5],['P6',5,3,250,2],['P7',6,2,120,1],['P8',8,4,280,3]].map(([n,a,b,s,p])=>({n,a,b,s,p}));
+const DEF={total:1024,os:128,mode:'fixed',parts:[96,128,160,192,320],fit:'first',compact:false,admit:'skip',sched:'FCFS',q:2,procs:SAMPLE};
+let cfg;
+try{cfg=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!cfg||!Array.isArray(cfg.procs))cfg=JSON.parse(JSON.stringify(DEF));
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(cfg))}catch(e){}};
+const LIMIT=3000;
+const kb=n=>n.toLocaleString('es')+' KB';
+const pc=(n,d)=>d?(100*n/d).toLocaleString('es',{maximumFractionDigits:1})+' %':'0 %';
+const f1=n=>n.toLocaleString('es',{maximumFractionDigits:2});
+
+/* ---------- Motor de simulación ---------- */
+function partsOf(c){
+  const user=c.total-c.os,sum=c.parts.reduce((a,b)=>a+b,0);
+  return sum<user?[...c.parts,user-sum]:c.parts.slice();
+}
+function simulate(c){
+  const user=c.total-c.os,parts=partsOf(c);
+  let blocks=[];
+  if(c.mode==='fixed'){let a=c.os;for(const s of parts){blocks.push({start:a,size:s,pid:null});a+=s}}
+  else blocks=[{start:c.os,size:user,pid:null}];
+  const maxFit=c.mode==='fixed'?Math.max(0,...parts):user;
+  const P=c.procs.map((x,i)=>({id:i,name:x.n||'P'+(i+1),arr:x.a,burst:x.b,size:x.s,prio:x.p,rem:x.b,st:'fut',load:null,start:null,end:null}));
+  const job=[],ready=[],snaps=[],ev={};let run=null,qU=0,comp=0;
+  const log=(t,k,m)=>(ev[t]||(ev[t]=[])).push({k,m});
+  const cmp=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]-b[i];return 0};
+  const K={FCFS:p=>[p.arr,p.id],RR:p=>[p.arr,p.id],SJF:p=>[p.burst,p.arr,p.id],SRTF:p=>[p.rem,p.arr,p.id],PRIO:p=>[p.prio,p.arr,p.id],PRIOP:p=>[p.prio,p.arr,p.id]}[c.sched];
+  const best=arr=>arr.reduce((m,p)=>!m||cmp(K(p),K(m))<0?p:m,null);
+  const pick=p=>{const f=blocks.filter(b=>b.pid===null&&b.size>=p.size);if(!f.length)return null;
+    if(c.fit==='first')return f[0];
+    if(c.fit==='best')return f.reduce((m,b)=>b.size<m.size?b:m);
+    return f.reduce((m,b)=>b.size>m.size?b:m)};
+  const place=(p,b)=>{if(c.mode==='dynamic'&&b.size>p.size){blocks.splice(blocks.indexOf(b)+1,0,{start:b.start+p.size,size:b.size-p.size,pid:null});b.size=p.size}b.pid=p.id};
+  const release=p=>{const b=blocks.find(b=>b.pid===p.id);const s=b?b.size:0;if(b)b.pid=null;
+    if(c.mode==='dynamic')for(let i=0;i<blocks.length-1;){if(blocks[i].pid===null&&blocks[i+1].pid===null){blocks[i].size+=blocks[i+1].size;blocks.splice(i+1,1)}else i++}
+    return s};
+  const freeSum=()=>blocks.reduce((s,b)=>s+(b.pid===null?b.size:0),0);
+  const compact=()=>{let a=c.os;const nb=[];for(const b of blocks)if(b.pid!==null){nb.push({start:a,size:b.size,pid:b.pid});a+=b.size}if(a<c.total)nb.push({start:a,size:c.total-a,pid:null});blocks=nb};
+  const snap=t=>{
+    const bl=blocks.map(b=>({...b}));
+    const wait=job.slice().sort((a,b)=>cmp(K(a),K(b)));
+    const minW=wait.length?Math.min(...wait.map(p=>p.size)):Infinity;
+    let used=0,alloc=0,free=0,ext=0,big=0;
+    for(const b of bl){if(b.pid!==null){alloc+=b.size;b.used=P[b.pid].size;used+=b.used}
+      else{free+=b.size;big=Math.max(big,b.size);b.ext=wait.length>0&&b.size<minW;if(b.ext)ext+=b.size}}
+    return{t,bl,run:run?run.id:null,ready:ready.map(p=>p.id),wait:wait.map(p=>p.id),
+      fin:P.filter(p=>p.st==='fin').map(p=>p.id),rech:P.filter(p=>p.st==='rech').map(p=>p.id),ps:P.map(p=>p.st),
+      used,alloc,int:alloc-used,free,ext,big,holes:bl.filter(b=>b.pid===null).length,idx:free?1-big/free:0};
+  };
+  for(let t=0;t<=LIMIT;t++){
+    for(const p of P)if(p.st==='fut'&&p.arr<=t){
+      if(p.size>maxFit){p.st='rech';log(t,'rech',`${p.name} (${kb(p.size)}) no cabe en ${c.mode==='fixed'?'ninguna partición (la mayor es de '+kb(maxFit)+')':'la memoria de usuario'}: rechazado`)}
+      else{p.st='esp';job.push(p);log(t,'arr',`Llega ${p.name}: necesita ${kb(p.size)} y ${p.burst} u. de CPU`)}
+    }
+    for(const p of job.slice().sort((a,b)=>cmp(K(a),K(b)))){
+      let b=pick(p);
+      if(!b&&c.mode==='dynamic'&&c.compact&&freeSum()>=p.size){compact();comp++;log(t,'comp',`Compactación: se reúnen ${kb(freeSum())} libres en un solo hueco para ${p.name}`);b=pick(p)}
+      if(b){place(p,b);job.splice(job.indexOf(p),1);p.st='lis';p.load=t;ready.push(p);
+        log(t,'load',`${p.name} se carga en ${b.start}–${b.start+b.size} KB`+(c.mode==='fixed'?` (partición de ${kb(b.size)}, sobran ${kb(b.size-p.size)})`:''))}
+      else{log(t,'wait',`${p.name} espera: ningún ${c.mode==='fixed'?'partición libre':'hueco'} de ${kb(p.size)} o más`);if(c.admit==='strict')break}
+    }
+    const prev=run;
+    if(c.sched==='RR'){
+      if(run&&qU>=c.q){if(ready.length){run.st='lis';ready.push(run);log(t,'cpu',`${run.name} agota su quantum y vuelve al final de la cola`);run=null}else qU=0}
+      if(!run&&ready.length)run=ready.shift();
+    }else if(c.sched==='SRTF'||c.sched==='PRIOP'){
+      const b=best(ready);
+      if(b&&(!run||cmp(K(b),K(run))<0)){ready.splice(ready.indexOf(b),1);if(run){run.st='lis';ready.push(run);log(t,'cpu',`${b.name} expropia la CPU a ${run.name}`)}run=b}
+    }else if(!run&&ready.length){const b=best(ready);ready.splice(ready.indexOf(b),1);run=b}
+    if(run!==prev){qU=0;if(run){run.st='run';if(run.start===null)run.start=t;log(t,'cpu',`CPU → ${run.name}`)}}
+    const done=P.every(p=>p.st==='fin'||p.st==='rech');
+    if(done&&!P.length)break;
+    snaps.push(snap(t));
+    if(done)break;
+    if(run){run.rem--;qU++;if(run.rem===0){run.st='fin';run.end=t+1;const s=release(run);log(t+1,'fin',`Termina ${run.name} y libera ${kb(s)}`);run=null;qU=0}}
+  }
+  return{snaps,P,ev,comp,user,maxFit,parts,c};
+}
+
+/* ---------- Estado de la interfaz ---------- */
+let sim=null,T=0,timer=null,err='';
+const cur=()=>sim&&sim.snaps[T];
+
+function validate(){
+  const e=[];
+  if(!(cfg.total>=64))e.push('La memoria total debe ser al menos 64 KB.');
+  if(!(cfg.os>=0&&cfg.os<cfg.total))e.push('El SO debe ser menor que la memoria total.');
+  if(cfg.mode==='fixed'){
+    if(!cfg.parts.length)e.push('Escribe al menos una partición.');
+    const s=cfg.parts.reduce((a,b)=>a+b,0);if(s>cfg.total-cfg.os)e.push(`Las particiones suman ${kb(s)} y la memoria de usuario es ${kb(cfg.total-cfg.os)}.`);
+  }
+  if(!cfg.procs.length)e.push('Añade al menos un proceso.');
+  cfg.procs.forEach((p,i)=>{if(!(p.a>=0)||!(p.b>=1)||!(p.s>=1)||!Number.isFinite(p.p))e.push(`Revisa los datos de ${p.n||'la fila '+(i+1)}: llegada ≥ 0, ráfaga ≥ 1, tamaño ≥ 1.`)});
+  if(!(cfg.q>=1))e.push('El quantum debe ser al menos 1.');
+  return e;
+}
+
+function syncForm(){
+  $('#total').value=cfg.total;$('#os').value=cfg.os;$('#parts').value=cfg.parts.join(', ');
+  $('#compact').checked=cfg.compact;$('#admit').value=cfg.admit;$('#sched').value=cfg.sched;$('#q').value=cfg.q;
+  for(const g of['mode','fit'])for(const b of document.querySelectorAll('#'+g+' button'))b.setAttribute('aria-pressed',b.dataset.v===cfg[g]);
+  $('#fixedBox').hidden=cfg.mode!=='fixed';$('#dynBox').hidden=cfg.mode!=='dynamic';$('#qBox').hidden=cfg.sched!=='RR';
+  renderProcRows();
+}
+function renderProcRows(){
+  $('#ptb').innerHTML=cfg.procs.map((p,i)=>`<tr>
+    <td><input type="text" data-i="${i}" data-f="n" value="${esc(p.n)}" aria-label="Nombre"></td>
+    <td><input type="number" min="0" data-i="${i}" data-f="a" value="${p.a}" aria-label="Llegada de ${esc(p.n)}"></td>
+    <td><input type="number" min="1" data-i="${i}" data-f="b" value="${p.b}" aria-label="Ráfaga de ${esc(p.n)}"></td>
+    <td><input type="number" min="1" data-i="${i}" data-f="s" value="${p.s}" aria-label="Tamaño de ${esc(p.n)}"></td>
+    <td><input type="number" data-i="${i}" data-f="p" value="${p.p}" aria-label="Prioridad de ${esc(p.n)}"></td>
+    <td><button class="x" type="button" data-del="${i}" aria-label="Quitar ${esc(p.n)}">×</button></td></tr>`).join('');
+  $('#pcount').textContent=cfg.procs.length+' procesos';
+}
+
+function run(keepT){
+  stop();save();
+  const user=cfg.total-cfg.os;
+  $('#userNote').textContent=user>0?'usuario: '+kb(user):'';
+  if(cfg.mode==='fixed'){const s=cfg.parts.reduce((a,b)=>a+b,0);
+    $('#partNote').textContent=s<user?`Suman ${kb(s)}; el sobrante de ${kb(user-s)} se usa como una partición más.`:s===user?`${cfg.parts.length} particiones · suman ${kb(s)}, toda la memoria de usuario.`:''}
+  const e=validate();$('#err').innerHTML=e.map(esc).join('<br>');
+  if(e.length){sim=null;renderAll();return}
+  sim=simulate(cfg);
+  T=keepT?Math.min(T,sim.snaps.length-1):0;
+  renderAll();
+}
+
+/* ---------- Dibujo: mapa de memoria del instante ---------- */
+const pcls=id=>'p'+(id%6);
+function drawMem(){
+  const s=$('#mem'),W=s.clientWidth,H=s.clientHeight,S=cur();
+  if(!S){s.innerHTML=`<text x="16" y="30" style="fill:var(--mut)">Sin simulación</text>`;return}
+  const top=12,bot=H-14,ml=54,cw=Math.max(80,Math.min(150,W-ml-150)),x=ml;
+  const y=a=>top+(a/cfg.total)*(bot-top);
+  let o='',side=[];
+  const label=(yy,txt,cls)=>side.push({yy,txt,cls});
+  o+=`<rect x="${x}" y="${y(0)}" width="${cw}" height="${y(cfg.os)-y(0)}" style="fill:var(--ink)"/>`;
+  if(y(cfg.os)-y(0)>=16)o+=`<text x="${x+cw/2}" y="${(y(0)+y(cfg.os))/2+4}" text-anchor="middle" style="fill:var(--bg);font-weight:700">SO</text>`;
+  label((y(0)+y(cfg.os))/2,'SO · '+kb(cfg.os),'');
+  for(const b of S.bl){
+    const y0=y(b.start),y1=y(b.start+b.size),h=y1-y0;
+    if(b.pid!==null){const p=sim.P[b.pid],yu=y(b.start+b.used);
+      o+=`<rect x="${x}" y="${y0}" width="${cw}" height="${yu-y0}" style="fill:var(--${pcls(b.pid)})"><title>${esc(p.name)}: ${kb(b.used)} en ${b.start}–${b.start+b.size}</title></rect>`;
+      if(b.used<b.size)o+=`<rect x="${x}" y="${yu}" width="${cw}" height="${y1-yu}" fill="url(#hR)"><title>Fragmentación interna: ${kb(b.size-b.used)}</title></rect>`;
+      if(yu-y0>=15)o+=`<text x="${x+cw/2}" y="${(y0+yu)/2+4}" text-anchor="middle" style="fill:var(--pt);font-weight:700">${esc(p.name)}${S.run===b.pid?' ●':''}</text>`;
+      label((y0+y1)/2,esc(p.name)+' · '+kb(b.used)+(b.used<b.size?` <tspan style="fill:var(--red)">+${b.size-b.used} FI</tspan>`:''),S.run===b.pid?'run':'');
+    }else{
+      o+=`<rect x="${x}" y="${y0}" width="${cw}" height="${h}" style="fill:${b.ext?'var(--redt)':'var(--free)'}${b.ext?';stroke:var(--red);stroke-dasharray:4 3':''}"><title>Libre: ${kb(b.size)}</title></rect>`;
+      if(h>=15)o+=`<text x="${x+cw/2}" y="${y0+h/2+4}" text-anchor="middle" style="fill:${b.ext?'var(--red)':'var(--mut)'}">libre</text>`;
+      label((y0+y1)/2,(b.ext?'<tspan style="fill:var(--red)">Frag. externa · ':'Libre · ')+kb(b.size)+(b.ext?'</tspan>':''),'');
+    }
+    o+=`<line x1="${x}" x2="${x+cw}" y1="${y0}" y2="${y0}" style="stroke:var(--bg);stroke-width:${cfg.mode==='fixed'?2:1}"/>`;
+  }
+  o+=`<rect x="${x}" y="${top}" width="${cw}" height="${bot-top}" style="fill:none;stroke:var(--ink);stroke-width:1.5"/>`;
+  const ticks=[];
+  for(const a of [...new Set([0,cfg.os,...S.bl.map(b=>b.start),cfg.total])].sort((m,n)=>m-n)){
+    const l=ticks[ticks.length-1];if(l&&y(a)-y(l)<13){if(a===cfg.total)ticks[ticks.length-1]=a;continue}ticks.push(a)}
+  for(const a of ticks)o+=`<text x="${x-8}" y="${y(a)+4}" text-anchor="end" style="fill:var(--mut);font-size:11px">${a}</text><line x1="${x-4}" x2="${x}" y1="${y(a)}" y2="${y(a)}" style="stroke:var(--mut)"/>`;
+  let last=-99;
+  if(W-x-cw>70){side.sort((a,b)=>a.yy-b.yy);
+    for(const l of side){if(l.yy-last<14)continue;last=l.yy;
+      o+=`<text x="${x+cw+8}" y="${l.yy+4}" style="fill:var(--ink);${l.cls?'font-weight:700':''}">${l.txt}</text>`}}
+  s.innerHTML=o;
+  $('#memCap').textContent=`${MODE[cfg.mode]} · ${FIT[cfg.fit]} · ${SCHED[cfg.sched]}${cfg.sched==='RR'?' (q = '+cfg.q+')':''}. Direcciones en KB; ● = proceso en CPU.`;
+}
+
+/* ---------- Panel del instante ---------- */
+function renderNow(){
+  const S=cur(),n=sim?sim.snaps.length:0;
+  $('#rng').max=Math.max(0,n-1);$('#rng').value=T;
+  $('#tNow').textContent='t = '+(S?S.t:0);$('#tOf').textContent=S?`instante ${T+1} de ${n}`:'';
+  drawMem();
+  if(!S){$('#kpis').innerHTML='';$('#cbar').innerHTML='';$('#queues').innerHTML='';$('#events').innerHTML='';$('#btab').innerHTML='';drawTL();drawAR();return}
+  const M=cfg.total,occ=cfg.os+S.alloc;
+  $('#kpis').innerHTML=[
+    ['Espacio ocupado',kb(occ),pc(occ,M),`SO + ${kb(S.alloc)} asignados`,''],
+    ['Espacio libre',kb(S.free),pc(S.free,M),`${S.holes} ${S.holes===1?'hueco':'huecos'} · mayor ${kb(S.big)}`,''],
+    ['Frag. interna',kb(S.int),pc(S.int,M),S.alloc?`${pc(S.int,S.alloc)} de lo asignado`:'sin bloques asignados','r'],
+    ['Frag. externa',kb(S.ext),pc(S.ext,M),`índice de dispersión ${f1(S.idx)}`,'r']
+  ].map(([h,v,p,s,c])=>`<div class="kpi ${c}"><h4>${h}</h4><div class="v">${p.replace(' %','<small> %</small>')}</div><div class="s"><b>${v}</b> · ${s}</div></div>`).join('');
+  const seg=[['c-os',cfg.os,'SO'],['c-us',S.used,'Usado'],['c-in',S.int,'Frag. interna'],['c-ex',S.ext,'Frag. externa'],['c-fr',S.free-S.ext,'Libre']];
+  $('#cbar').innerHTML=seg.map(([c,v,l])=>`<span class="${c}" style="width:${100*v/M}%" title="${l}: ${kb(v)} (${pc(v,M)})"></span>`).join('');
+  const nm=id=>esc(sim.P[id].name);
+  const q=(h,ids,cls,emp)=>`<div><h4>${h}</h4>${ids.length?ids.map(id=>`<span class="chip ${cls}">${nm(id)}${cls==='w'?' · '+sim.P[id].size:''}</span>`).join(''):`<span class="empty">${emp}</span>`}</div>`;
+  $('#queues').innerHTML=q('CPU',S.run===null?[]:[S.run],'on','ociosa')+q('Listos en memoria',S.ready,'','vacía')+q('Esperando memoria (KB)',S.wait,'w','nadie')+q('Terminados',S.fin,'','ninguno')+(S.rech.length?q('Rechazados',S.rech,'rj',''):'');
+  const evs=(sim.ev[S.t]||[]).filter(e=>e.k!=='wait'||!(sim.ev[S.t]||[]).some(o=>o!==e&&o.m===e.m));
+  $('#events').innerHTML=evs.length?evs.map(e=>`<li class="${e.k}">${esc(e.m)}</li>`).join(''):'<li>Sin cambios: la CPU sigue con el mismo proceso.</li>';
+  let i=0;
+  $('#btab').innerHTML=`<thead><tr><th>#</th><th>Dirección</th><th class="n">Tamaño</th><th>Contenido</th><th class="n">Usado</th><th class="n">Frag. int.</th></tr></thead><tbody>`+
+    `<tr><td>—</td><td>0–${cfg.os}</td><td class="n">${kb(cfg.os)}</td><td>Sistema operativo</td><td class="n">${kb(cfg.os)}</td><td class="n">—</td></tr>`+
+    S.bl.map(b=>`<tr><td>${++i}</td><td>${b.start}–${b.start+b.size}</td><td class="n">${kb(b.size)}</td><td>${b.pid!==null?'<b>'+nm(b.pid)+'</b>'+(S.run===b.pid?' (en CPU)':''):b.ext?'<span class="rd">Libre · frag. externa</span>':'Libre'}</td><td class="n">${b.pid!==null?kb(b.used):'—'}</td><td class="n ${b.pid!==null&&b.size>b.used?'rd':''}">${b.pid!==null?kb(b.size-b.used):'—'}</td></tr>`).join('')+'</tbody>';
+  drawTL();drawAR();
+  for(const r of document.querySelectorAll('#stab tbody tr'))r.style.background=+r.dataset.t===T?'var(--redt)':'';
+}
+
+/* ---------- Mapa memoria × tiempo + Gantt ---------- */
+function drawTL(){
+  const s=$('#tl'),f=$('#tlf');
+  if(!sim){s.innerHTML='';return}
+  const n=sim.snaps.length,np=sim.P.length,W=s.clientWidth,narrow=W<520;
+  const ml=narrow?52:92,mr=10,hm=narrow?200:250,rh=22,gTop=hm+40,H=gTop+np*rh+30;
+  if(f.style.height!==H+'px')f.style.height=H+'px';
+  const cw=(W-ml-mr)/n,X=i=>ml+i*cw,Y=a=>10+a/cfg.total*(hm-10);
+  let o=`<rect x="${ml}" y="${Y(0)}" width="${W-ml-mr}" height="${Y(cfg.os)-Y(0)}" style="fill:var(--ink)"/>`;
+  sim.snaps.forEach((S,i)=>{
+    for(const b of S.bl){const y0=Y(b.start),y1=Y(b.start+b.size);
+      if(b.pid!==null){const yu=Y(b.start+b.used);
+        o+=`<rect x="${X(i)}" y="${y0}" width="${cw+.4}" height="${yu-y0}" style="fill:var(--${pcls(b.pid)})"/>`;
+        if(b.used<b.size)o+=`<rect x="${X(i)}" y="${yu}" width="${cw+.4}" height="${y1-yu}" fill="url(#hR)"/>`}
+      else o+=`<rect x="${X(i)}" y="${y0}" width="${cw+.4}" height="${y1-y0}" style="fill:${b.ext?'var(--redt)':'var(--free)'}"/>`;
+      o+=`<line x1="${X(i)}" x2="${X(i)+cw}" y1="${y0}" y2="${y0}" style="stroke:var(--bg);stroke-width:1"/>`;
+    }
+  });
+  o+=`<rect x="${ml}" y="${Y(0)}" width="${W-ml-mr}" height="${hm-10}" style="fill:none;stroke:var(--ink)"/>`;
+  for(const a of[0,cfg.os,Math.round((cfg.os+cfg.total)/2),cfg.total])o+=`<text x="${ml-6}" y="${Y(a)+4}" text-anchor="end" style="fill:var(--mut);font-size:11px">${a}${narrow?'':' KB'}</text>`;
+  // Gantt
+  sim.P.forEach((p,r)=>{
+    const yy=gTop+r*rh;
+    o+=`<text x="${ml-6}" y="${yy+rh/2+4}" text-anchor="end" style="fill:var(--ink);font-weight:700">${esc(p.name)}</text><line x1="${ml}" x2="${W-mr}" y1="${yy+rh}" y2="${yy+rh}" style="stroke:var(--line)"/>`;
+    let i=0;
+    while(i<n){const st=sim.snaps[i].ps[r];let j=i;while(j+1<n&&sim.snaps[j+1].ps[r]===st)j++;
+      const x0=X(i),w=X(j+1)-x0;
+      if(st==='run')o+=`<rect x="${x0}" y="${yy+3}" width="${w}" height="${rh-6}" style="fill:var(--ink)"/>`;
+      else if(st==='lis')o+=`<rect x="${x0+.75}" y="${yy+3.75}" width="${Math.max(0,w-1.5)}" height="${rh-7.5}" style="fill:none;stroke:var(--ink);stroke-width:1.5"/>`;
+      else if(st==='esp')o+=`<rect x="${x0}" y="${yy+rh/2-2}" width="${w}" height="4" style="fill:var(--mut)"/>`;
+      else if(st==='rech'&&(i===0||sim.snaps[i-1].ps[r]!=='rech'))o+=`<text x="${x0+2}" y="${yy+rh/2+4}" style="fill:var(--red);font-weight:700">✕ rechazado</text>`;
+      i=j+1}
+  });
+  const step=Math.max(1,Math.ceil(28/cw));
+  for(let i=0;i<n;i+=step)o+=`<text x="${X(i)}" y="${H-10}" text-anchor="middle" style="fill:var(--mut);font-size:11px">${sim.snaps[i].t}</text><line x1="${X(i)}" x2="${X(i)}" y1="${gTop}" y2="${H-24}" style="stroke:var(--line)"/>`;
+  o+=`<text x="${ml}" y="${hm+26}" style="fill:var(--mut);font-size:11px">Diagrama de Gantt</text>`;
+  o+=`<rect x="${X(T)}" y="2" width="${Math.max(cw,2)}" height="${H-30}" style="fill:var(--redt);stroke:var(--red);stroke-width:1.5"/>`;
+  s.innerHTML=o;
+  s.onclick=ev=>{const r=s.getBoundingClientRect(),i=Math.floor((ev.clientX-r.left-ml)/cw);if(i>=0&&i<n)go(i)};
+}
+
+/* ---------- Área apilada de indicadores ---------- */
+function drawAR(){
+  const s=$('#ar');if(!sim){s.innerHTML='';return}
+  const W=s.clientWidth,H=s.clientHeight,n=sim.snaps.length,ml=W<520?36:46,mr=10,top=10,bot=H-28;
+  const X=i=>ml+i*(W-ml-mr)/n,Y=v=>bot-(v/100)*(bot-top),M=cfg.total;
+  const layers=[['var(--ink)',S=>cfg.os],['var(--p3)',S=>S.used],['url(#hR)',S=>S.int],['var(--redt)',S=>S.ext],['var(--free)',S=>S.free-S.ext]];
+  const base=sim.snaps.map(()=>0);let o='';
+  for(const[fill,fn]of layers){
+    const vals=sim.snaps.map(fn),topv=base.map((b,i)=>b+100*vals[i]/M);
+    let d='';sim.snaps.forEach((_,i)=>{d+=(i?'L':'M')+X(i)+' '+Y(topv[i])+'L'+X(i+1)+' '+Y(topv[i])});
+    for(let i=n-1;i>=0;i--)d+='L'+X(i+1)+' '+Y(base[i])+'L'+X(i)+' '+Y(base[i]);
+    o+=`<path d="${d}Z" ${fill.startsWith('url')?`fill="${fill}"`:`style="fill:${fill}"`}/>`;
+    topv.forEach((v,i)=>base[i]=v);
+  }
+  for(const v of[0,25,50,75,100])o+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--line);stroke-dasharray:2 3"/><text x="${ml-6}" y="${Y(v)+4}" text-anchor="end" style="fill:var(--mut);font-size:11px">${v}%</text>`;
+  const step=Math.max(1,Math.ceil(28/((W-ml-mr)/n)));
+  for(let i=0;i<n;i+=step)o+=`<text x="${X(i)}" y="${H-10}" text-anchor="middle" style="fill:var(--mut);font-size:11px">${sim.snaps[i].t}</text>`;
+  o+=`<rect x="${X(T)}" y="${top}" width="${Math.max(2,X(T+1)-X(T))}" height="${bot-top}" style="fill:none;stroke:var(--red);stroke-width:2"/>`;
+  s.innerHTML=o;
+  s.onclick=ev=>{const r=s.getBoundingClientRect(),i=Math.floor((ev.clientX-r.left-ml)/((W-ml-mr)/n));if(i>=0&&i<n)go(i)};
+}
+
+/* ---------- Tablas estáticas ---------- */
+function metrics(r){
+  const done=r.P.filter(p=>p.end!==null),n=r.snaps.length||1,M=r.c.total;
+  const avg=f=>done.length?done.reduce((a,p)=>a+f(p),0)/done.length:0;
+  const sum=f=>r.snaps.reduce((a,S)=>a+f(S),0)/n;
+  return{tEnd:r.snaps.length?r.snaps[r.snaps.length-1].t:0,wait:avg(p=>p.end-p.arr-p.burst),ret:avg(p=>p.end-p.arr),resp:avg(p=>p.start-p.arr),memw:avg(p=>p.load-p.arr),
+    int:sum(S=>S.int),ext:sum(S=>S.ext),occ:sum(S=>100*(r.c.os+S.alloc)/M),use:sum(S=>100*S.used/(M-r.c.os)),rech:r.P.filter(p=>p.st==='rech').length,comp:r.comp};
+}
+function renderStatic(){
+  if(!sim){for(const id of['#rtab','#ctab','#stab'])$(id).innerHTML='';$('#verdict').textContent='';$('#sumLine').textContent='';return}
+  const m=metrics(sim),M=cfg.total;
+  $('#sumLine').textContent=`Todo termina en t = ${m.tEnd}. Espera promedio ${f1(m.wait)} u., retorno promedio ${f1(m.ret)} u. En promedio la memoria estuvo ocupada al ${f1(m.occ)} % y los procesos aprovecharon el ${f1(m.use)} % de la memoria de usuario.`+(m.rech?` ${m.rech} proceso(s) rechazado(s) por no caber.`:'')+(m.comp?` Se compactó ${m.comp} vez/veces.`:'');
+  const P=sim.P,done=P.filter(p=>p.end!==null);
+  $('#rtab').innerHTML=`<thead><tr><th>Proceso</th><th class="n">Llegada</th><th class="n">Ráfaga</th><th class="n">Tamaño</th><th class="n">Prioridad</th><th class="n">Carga en memoria</th><th class="n">Inicio CPU</th><th class="n">Fin</th><th class="n">Espera memoria</th><th class="n">Espera</th><th class="n">Retorno</th><th class="n">Respuesta</th></tr></thead><tbody>`+
+    P.map(p=>p.st==='rech'?`<tr><td><b>${esc(p.name)}</b></td><td class="n">${p.arr}</td><td class="n">${p.burst}</td><td class="n">${kb(p.size)}</td><td class="n">${p.prio}</td><td class="rd" colspan="7">Rechazado: no cabe en ${cfg.mode==='fixed'?'ninguna partición':'memoria'}</td></tr>`:
+      `<tr><td><b>${esc(p.name)}</b></td><td class="n">${p.arr}</td><td class="n">${p.burst}</td><td class="n">${kb(p.size)}</td><td class="n">${p.prio}</td><td class="n">${p.load}</td><td class="n">${p.start}</td><td class="n">${p.end}</td><td class="n">${p.load-p.arr}</td><td class="n">${p.end-p.arr-p.burst}</td><td class="n">${p.end-p.arr}</td><td class="n">${p.start-p.arr}</td></tr>`).join('')+
+    (done.length?`<tr class="avg"><td>Promedio</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td class="n">${f1(m.memw)}</td><td class="n">${f1(m.wait)}</td><td class="n">${f1(m.ret)}</td><td class="n">${f1(m.resp)}</td></tr>`:'')+'</tbody>';
+  $('#stab').innerHTML=`<thead><tr><th class="n">t</th><th>CPU</th><th class="n">Ocupado</th><th class="n">%</th><th class="n">Libre</th><th class="n">%</th><th class="n">Frag. int.</th><th class="n">%</th><th class="n">Frag. ext.</th><th class="n">%</th><th class="n">Huecos</th><th>En espera</th></tr></thead><tbody>`+
+    sim.snaps.map((S,i)=>`<tr data-t="${i}" class="pick"><td class="n">${S.t}</td><td>${S.run===null?'—':esc(P[S.run].name)}</td><td class="n">${kb(cfg.os+S.alloc)}</td><td class="n">${pc(cfg.os+S.alloc,M)}</td><td class="n">${kb(S.free)}</td><td class="n">${pc(S.free,M)}</td><td class="n ${S.int?'rd':''}">${kb(S.int)}</td><td class="n">${pc(S.int,M)}</td><td class="n ${S.ext?'rd':''}">${kb(S.ext)}</td><td class="n">${pc(S.ext,M)}</td><td class="n">${S.holes}</td><td>${S.wait.map(id=>esc(P[id].name)).join(', ')||'—'}</td></tr>`).join('')+'</tbody>';
+  // Comparación
+  const rows=[];
+  for(const mode of['fixed','dynamic'])for(const fit of['first','best','worst']){const r=simulate({...cfg,mode,fit});rows.push({mode,fit,m:metrics(r)})}
+  const cols=[['tEnd','Tiempo total','min',v=>v],['wait','Espera prom.','min',f1],['ret','Retorno prom.','min',f1],['int','Frag. interna prom.','min',v=>kb(Math.round(v))],['ext','Frag. externa prom.','min',v=>kb(Math.round(v))],['occ','Ocupación prom.','max',v=>f1(v)+' %'],['use','Uso efectivo prom.','max',v=>f1(v)+' %'],['rech','Rechazados','min',v=>v],['comp','Compactaciones','none',v=>v]];
+  const bestv={};for(const[k,,d]of cols){if(d==='none')continue;const vs=rows.map(r=>r.m[k]);bestv[k]=d==='min'?Math.min(...vs):Math.max(...vs)}
+  $('#ctab').innerHTML=`<thead><tr><th>Combinación</th>${cols.map(c=>`<th class="n">${c[1]}</th>`).join('')}</tr></thead><tbody>`+
+    rows.map(r=>`<tr class="pick ${r.mode===cfg.mode&&r.fit===cfg.fit?'cur':''}" data-mode="${r.mode}" data-fit="${r.fit}"><td><b>${MODE[r.mode].replace('Particiones ','')}</b> · ${FIT[r.fit]}</td>${cols.map(([k,,d,fm])=>`<td class="n ${d!=='none'&&Math.abs(r.m[k]-bestv[k])<1e-9?'rd':''}">${fm(r.m[k])}</td>`).join('')}</tr>`).join('')+'</tbody>';
+  const by=(k,d)=>rows.slice().sort((a,b)=>d*(a.m[k]-b.m[k])||(a.m.ret-b.m.ret))[0];
+  const bw=by('wait',1),bf=rows.slice().sort((a,b)=>(a.m.int+a.m.ext)-(b.m.int+b.m.ext)||a.m.wait-b.m.wait)[0];
+  const nm=r=>`${MODE[r.mode].toLowerCase()} con ${FIT[r.fit].toLowerCase()}`;
+  $('#verdict').innerHTML=`Con esta carga y ${esc(SCHED[cfg.sched])}, la menor espera promedio la logran las <b>${nm(bw)}</b> (${f1(bw.m.wait)} u.), y la menor fragmentación total promedio las <b>${nm(bf)}</b> (${kb(Math.round(bf.m.int+bf.m.ext))}).`;
+}
+function renderAll(){renderStatic();renderNow()}
+
+/* ---------- Reproductor ---------- */
+function go(i){if(!sim)return;T=Math.max(0,Math.min(sim.snaps.length-1,i));renderNow()}
+function stop(){if(timer){clearInterval(timer);timer=null}$('#bplay').textContent='▶';$('#bplay').setAttribute('aria-label','Reproducir')}
+function play(){if(!sim)return;if(timer){stop();return}if(T>=sim.snaps.length-1)T=-1,go(0);
+  $('#bplay').textContent='❚❚';$('#bplay').setAttribute('aria-label','Pausar');
+  timer=setInterval(()=>{if(T>=sim.snaps.length-1){stop();return}go(T+1)},+$('#speed').value)}
+$('#b0').onclick=()=>{stop();go(0)};$('#be').onclick=()=>{stop();go(1e9)};
+$('#bp').onclick=()=>{stop();go(T-1)};$('#bn').onclick=()=>{stop();go(T+1)};
+$('#bplay').onclick=play;$('#rng').oninput=e=>{stop();go(+e.target.value)};
+$('#speed').onchange=()=>{if(timer){stop();play()}};
+document.addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea'))return;
+  if(e.key==='ArrowRight'){e.preventDefault();stop();go(T+1)}else if(e.key==='ArrowLeft'){e.preventDefault();stop();go(T-1)}else if(e.key===' '&&!e.target.closest('button')){e.preventDefault();play()}});
+
+/* ---------- Formulario ---------- */
+$('#sched').innerHTML=Object.entries(SCHED).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+let deb;const later=(keep=true)=>{clearTimeout(deb);deb=setTimeout(()=>run(keep),250)};
+$('#total').oninput=e=>{cfg.total=+e.target.value;later(false)};
+$('#os').oninput=e=>{cfg.os=+e.target.value;later(false)};
+$('#parts').oninput=e=>{cfg.parts=e.target.value.split(/[^0-9]+/).filter(Boolean).map(Number).filter(n=>n>0);later(false)};
+$('#q').oninput=e=>{cfg.q=+e.target.value;later(false)};
+$('#compact').onchange=e=>{cfg.compact=e.target.checked;run(true)};
+$('#admit').onchange=e=>{cfg.admit=e.target.value;run(false)};
+$('#sched').onchange=e=>{cfg.sched=e.target.value;syncForm();run(false)};
+for(const g of['mode','fit'])$('#'+g).onclick=e=>{const b=e.target.closest('button');if(!b)return;cfg[g]=b.dataset.v;syncForm();run(true)};
+$('#split').onclick=()=>{const n=Math.max(1,Math.min(32,+$('#nparts').value||1)),u=cfg.total-cfg.os;if(u<=0)return;const s=Math.floor(u/n);cfg.parts=Array.from({length:n},(_,i)=>i<n-1?s:u-s*(n-1));syncForm();run(false)};
+$('#ptb').oninput=e=>{const t=e.target;if(!t.dataset.f)return;const p=cfg.procs[+t.dataset.i];p[t.dataset.f]=t.dataset.f==='n'?t.value.trim().slice(0,12):(t.value===''?NaN:+t.value);later(false)};
+$('#ptb').onclick=e=>{const b=e.target.closest('[data-del]');if(!b)return;cfg.procs.splice(+b.dataset.del,1);renderProcRows();run(false)};
+$('#add').onclick=()=>{const l=cfg.procs[cfg.procs.length-1];let k=cfg.procs.length+1;while(cfg.procs.some(p=>p.n==='P'+k))k++;cfg.procs.push({n:'P'+k,a:l?l.a+1:0,b:3,s:100,p:3});renderProcRows();run(false)};
+$('#sample').onclick=()=>{cfg=JSON.parse(JSON.stringify(DEF));syncForm();run(false)};
+$('#rand').onclick=()=>{const u=cfg.total-cfg.os;if(u<=0)return;let a=0;const r=(m,M)=>m+Math.floor(Math.random()*(M-m+1));
+  const top=cfg.mode==='fixed'?Math.max(...partsOf(cfg)):Math.floor(u*.4);
+  cfg.procs=Array.from({length:r(6,9)},(_,i)=>{const p={n:'P'+(i+1),a,b:r(1,7),s:Math.max(8,Math.round(r(24,Math.max(32,top))/8)*8),p:r(1,5)};a+=r(0,2);return p});renderProcRows();run(false)};
+$('#stab').onclick=e=>{const r=e.target.closest('tr[data-t]');if(r){stop();go(+r.dataset.t);$('#memf').scrollIntoView({behavior:'smooth',block:'center'})}};
+$('#ctab').onclick=e=>{const r=e.target.closest('tr[data-mode]');if(!r)return;cfg.mode=r.dataset.mode;cfg.fit=r.dataset.fit;syncForm();run(false);window.scrollTo({top:0,behavior:'smooth'})};
+
+const roMem=new ResizeObserver(()=>drawMem());roMem.observe($('#mem'));
+let lastTLW=0;const roTL=new ResizeObserver(()=>{const w=$('#tl').clientWidth;if(w!==lastTLW){lastTLW=w;drawTL()}});roTL.observe($('#tlf'));
+const roAR=new ResizeObserver(()=>drawAR());roAR.observe($('#ar'));
+syncForm();run(false);
+}
+</script>
+</body>
+</html>
