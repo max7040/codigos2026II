@@ -6,6 +6,7 @@
  *   php domus.php programa.domus                 genera generado/programa/programa.ino
  *   php domus.php programa.domus -o salida.ino   genera salida.ino
  *   php domus.php programa.domus --verificar     solo revisa errores
+ *   php domus.php programa.domus --destino raspberry   genera Python para Raspberry Pi
  *   php domus.php --ayuda                        todas las opciones
  *
  *   php domus.php programa.domus --intermedio    muestra el código intermedio
@@ -19,23 +20,25 @@ require_once __DIR__ . '/compilador/Compilador.php';
 
 
 const AYUDA = <<<'TXT'
-DOMUS - compilador de DOMUS a Arduino (ESP32)
+DOMUS - compilador de DOMUS para casas inteligentes (ESP32 o Raspberry Pi)
 
 Uso:
   php domus.php <programa.domus> [opciones]
 
 Opciones:
-  -o <archivo.ino>        donde guardar el programa generado
-                          (por defecto: generado/<nombre>/<nombre>.ino)
+  -o <archivo>            donde guardar el programa generado
+                          (por defecto: generado/<nombre>/<nombre>.ino o .py)
+  --destino <placa>       esp32 (C++ para Arduino IDE, por defecto)
+                          raspberry (Python con gpiozero)
   --pines <archivo.json>  pin de cada dispositivo (los que falten se asignan solos)
-  --verificar             solo analiza el programa, no genera el .ino
+  --verificar             solo analiza el programa, no genera codigo
   --tokens                muestra los tokens (fase lexica)
   --sintactico            muestra el recorrido del automata (fase sintactica)
   --ast                   muestra el arbol de sintaxis abstracta
   --simbolos              muestra la tabla de simbolos (fase semantica)
   --intermedio            muestra el codigo intermedio (tres direcciones)
   --optimizado            muestra el codigo intermedio optimizado y los cambios
-  -O0                     no optimiza (el .ino sale del intermedio sin optimizar)
+  -O0                     no optimiza (el programa sale del intermedio sin optimizar)
   -h, --ayuda             muestra esta ayuda
 
 Interfaz grafica: doble clic en interfaz.bat
@@ -63,7 +66,8 @@ function LeerArgumentos(array $argumentos): array
         'simbolos' => false,
         'intermedio' => false,
         'optimizado' => false,
-        'optimizar' => true
+        'optimizar' => true,
+        'destino' => 'esp32'
     ];
 
     for ($i = 0; $i < count($argumentos); $i++) {
@@ -81,6 +85,14 @@ function LeerArgumentos(array $argumentos): array
                     Salir("Falta el archivo despues de $a. Use --ayuda.", 2);
                 }
                 $opciones[$a === '-o' ? 'salida' : 'pines'] = $valor;
+                break;
+
+            case '--destino':
+                $valor = $argumentos[++$i] ?? null;
+                if (!isset(Generador::DESTINOS[$valor ?? ''])) {
+                    Salir('Destino desconocido: ' . ($valor ?? '(falta)') . '. Use esp32 o raspberry.', 2);
+                }
+                $opciones['destino'] = $valor;
                 break;
 
             case '--verificar':
@@ -184,7 +196,7 @@ if ($opciones['pines'] !== null) {
     }
 }
 
-$r = Compilador::Compilar($codigo, $pines, basename($archivo), $opciones['optimizar']);
+$r = Compilador::Compilar($codigo, $pines, basename($archivo), $opciones['optimizar'], $opciones['destino']);
 
 if ($opciones['tokens']) {
     Titulo('TOKENS (fase lexica)');
@@ -269,20 +281,21 @@ if ($opciones['verificar']) {
     exit(0);
 }
 
-$salida = $opciones['salida'] ?? __DIR__ . "/generado/$nombre/$nombre.ino";
+$salida = $opciones['salida'] ?? __DIR__ . "/generado/$nombre/$nombre.{$r['extension']}";
 $carpeta = dirname($salida);
 
 if (!is_dir($carpeta) && !mkdir($carpeta, 0777, true)) {
     Salir("No se pudo crear la carpeta: $carpeta", 2);
 }
 
-if (file_put_contents($salida, $r['ino']) === false) {
+if (file_put_contents($salida, $r['codigo']) === false) {
     Salir("No se pudo escribir: $salida", 2);
 }
 
-echo "$archivo: compilado.\n\n";
-printf("  %-34s %-4s %s\n", 'Dispositivo', 'Pin', 'Conexion');
+$placa = Generador::DESTINOS[$opciones['destino']][1];
+echo "$archivo: compilado para $placa.\n\n";
+printf("  %-34s %-7s %s\n", 'Dispositivo', 'Pin', 'Conexion');
 foreach ($r['conexiones'] as $c) {
-    printf("  %-34s %-4s %s\n", $c['dispositivo'], $c['pin'], $c['conexion']);
+    printf("  %-34s %-7s %s\n", $c['dispositivo'], $c['pin'], $c['conexion']);
 }
 echo "\nGenerado: ", realpath($salida) ?: $salida, "\n";

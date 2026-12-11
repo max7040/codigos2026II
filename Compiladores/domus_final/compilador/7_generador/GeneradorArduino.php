@@ -4,7 +4,8 @@
  * GENERADOR DE CODIGO FINAL: CODIGO INTERMEDIO -> ARDUINO (.ino)
  *
  * Traduce cada instrucción del código intermedio (ya optimizado)
- * a C++ para un ESP32. Los dispositivos salen de la tabla de
+ * a C++ para un ESP32. Lo común a todas las placas (dispositivos,
+ * sensores, pines) está en la clase base Generador. Los dispositivos salen de la tabla de
  * símbolos; los pines, del archivo de pines (JSON) o se asignan
  * automáticamente.
  *
@@ -36,24 +37,10 @@
  */
 
 require_once __DIR__ . '/../1_lexico/Tokens.php';
-require_once __DIR__ . '/../5_intermedio/CodigoIntermedio.php';
+require_once __DIR__ . '/Generador.php';
 
 
-class ErrorGeneracion extends RuntimeException
-{
-    public function __construct(public int $linea, public int $columna, string $descripcion)
-    {
-        parent::__construct(sprintf(
-            'Error de generacion en linea %d, columna %d: %s',
-            $linea,
-            $columna,
-            $descripcion
-        ));
-    }
-}
-
-
-class GeneradorArduino
+class GeneradorArduino extends Generador
 {
     /* Pines del ESP32 que se asignan si el archivo de pines no los indica. */
     private const PINES_SALIDA = [2, 4, 5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33];
@@ -74,309 +61,50 @@ class GeneradorArduino
         'estado' => 'estado'
     ];
 
-    private array $configuracion;
-
-    /*
-     * Un elemento por dispositivo (en orden de declaración):
-     * simbolo, edificio, piso, espacio, nombre, tipo, id (nombre en C++),
-     * pin, y para los sensores: valor ('numero' o 'texto'), lectura,
-     * rango, valores.
-     */
-    private array $dispositivos = [];
-
-    /* id del símbolo => índice en $dispositivos */
-    private array $porSimbolo = [];
-
-    private bool $variosEdificios = false;
-
-
-    /**
-     * $configuracion: contenido del archivo de pines, por ejemplo
-     *   { "principal": 2,
-     *     "temperatura": {"pin": 34, "lectura": "analogico", "rango": [0, 50]},
-     *     "movimiento":  {"pin": 13, "lectura": "digital", "valores": ["ninguno", "detectado"]} }
-     * La clave puede ser "nombre", "espacio.nombre" o "edificio.espacio.nombre".
-     */
-    public function __construct(array $configuracion = [])
+    public function Extension(): string
     {
-        $this->configuracion = $configuracion;
+        return 'ino';
     }
 
 
-    public function Generar(ProgramaIntermedio $programa, TablaSimbolos $tabla, string $origen = 'programa.domus'): string
+    public function Placa(): string
     {
-        $this->variosEdificios = $tabla->variosEdificios;
-        $this->Declarar($tabla);
-        $this->TipoSensores();
-        $this->AsignarPines();
-
-        return $this->Escribir($programa, $origen);
+        return 'ESP32';
     }
 
 
-    /* Tabla de conexiones (consola, interfaz y simulador). */
-    public function getConexiones(): array
+    protected function PinesLibres(array $d): array
     {
-        return array_map(fn (array $d): array => [
-            'id' => $d['simbolo']->id,
-            'dispositivo' => $this->Descripcion($d),
-            'pin' => $d['pin'] === null ? '-' : (string)$d['pin'],
-            'conexion' => $this->Conexion($d),
-            'tipo' => $d['simbolo']->NombreTipo(),
-            'nombre' => $d['nombre'],
-            'piso' => $d['piso'],
-            'espacio' => $d['espacio'],
-            'edificio' => $d['edificio'],
-            'clave' => $this->variosEdificios
-                ? "{$d['edificio']}.{$d['espacio']}.{$d['nombre']}"
-                : "{$d['espacio']}.{$d['nombre']}",
-            'lectura' => $d['lectura'],
-            'rango' => $d['tipo'] === SENSOR && $d['valor'] === 'numero' ? $d['rango'] : null,
-            'valores' => $d['valores'],
-            'inicial' => $d['simbolo']->inicial?->valor
-        ], $this->dispositivos);
+        return match (true) {
+            $d['tipo'] !== SENSOR => self::PINES_SALIDA,
+            $d['lectura'] === 'analogico' => self::PINES_ANALOGICOS,
+            default => self::PINES_DIGITALES
+        };
+    }
+
+
+    protected function PinInvalido(array $d, int $pin): ?string
+    {
+        if ($pin < 0 || $pin > 39) {
+            return "el pin de '{$this->Descripcion($d)}' no es valido (el ESP32 tiene los pines 0 a 39).";
+        }
+
+        if ($d['tipo'] !== SENSOR && in_array($pin, self::SOLO_ENTRADA, true)) {
+            return "el pin $pin del ESP32 solo es de entrada; no sirve para '{$this->Descripcion($d)}'.";
+        }
+
+        return null;
     }
 
 
     /* ============================================================
-     * 1. DISPOSITIVOS (desde la tabla de símbolos)
+     * 1. ESCRITURA DEL PROGRAMA
      * ============================================================
      */
 
-    private function Declarar(TablaSimbolos $tabla): void
+    protected function Escribir(ProgramaIntermedio $programa, string $origen): string
     {
-        $this->dispositivos = [];
-        $this->porSimbolo = [];
-        $usados = [];
-
-        foreach ($tabla->Dispositivos() as $simbolo) {
-            /* Nombre en C++: nombre_espacio (con el edificio delante si hay varios). */
-            $partes = $this->variosEdificios
-                ? [$simbolo->edificio, $simbolo->espacio, $simbolo->nombre]
-                : [$simbolo->nombre, $simbolo->espacio];
-
-            $base = self::Identificador(implode('_', $partes));
-            $id = $base;
-            $n = 2;
-
-            while (isset($usados[$id])) {
-                $id = $base . '_' . $n++;
-            }
-            $usados[$id] = true;
-
-            $this->porSimbolo[$simbolo->id] = count($this->dispositivos);
-            $this->dispositivos[] = [
-                'simbolo' => $simbolo,
-                'edificio' => $simbolo->edificio,
-                'piso' => $simbolo->piso,
-                'espacio' => $simbolo->espacio,
-                'nombre' => $simbolo->nombre,
-                'tipo' => $simbolo->tipo,
-                'id' => $id,
-                'pin' => null,
-                'valor' => null,
-                'lectura' => null,
-                'rango' => [0, 100],
-                'valores' => null
-            ];
-        }
-    }
-
-
-    /*
-     * El tipo de cada sensor (número o texto) ya lo decidió el
-     * analizador semántico; el archivo de pines dice cómo leerlo.
-     */
-    private function TipoSensores(): void
-    {
-        foreach ($this->dispositivos as $i => $d) {
-            if ($d['tipo'] !== SENSOR) {
-                continue;
-            }
-
-            $simbolo = $d['simbolo'];
-            $config = $this->Configuracion($d);
-            $lectura = $config['lectura'] ?? null;
-
-            if ($lectura !== null && !in_array($lectura, ['analogico', 'digital', 'ninguna'], true)) {
-                throw new ErrorGeneracion(
-                    $simbolo->linea,
-                    $simbolo->columna,
-                    "lectura '$lectura' no valida para '{$d['nombre']}' (use analogico, digital o ninguna)."
-                );
-            }
-
-            $tipo = match ($simbolo->valor?->Nombre()) {
-                'número' => 'numero',
-                'texto' => 'texto',
-                default => null
-            };
-
-            if ($lectura === 'analogico' || $lectura === 'digital') {
-                $tipoLectura = $lectura === 'analogico' ? 'numero' : 'texto';
-
-                if ($tipo !== null && $tipo !== $tipoLectura) {
-                    throw new ErrorGeneracion(
-                        $simbolo->linea,
-                        $simbolo->columna,
-                        "el sensor '{$d['nombre']}' se usa como $tipo, pero el archivo de pines lo lee como $lectura."
-                    );
-                }
-                $tipo = $tipoLectura;
-            }
-
-            $tipo ??= 'numero';
-            $lectura ??= $tipo === 'numero' ? 'analogico' : 'digital';
-
-            $this->dispositivos[$i]['valor'] = $tipo;
-            $this->dispositivos[$i]['lectura'] = $lectura;
-
-            if ($tipo === 'numero') {
-                $rango = $config['rango'] ?? [0, 100];
-
-                if (!is_array($rango) || count($rango) !== 2 || !is_numeric($rango[0] ?? null) || !is_numeric($rango[1] ?? null)) {
-                    throw new ErrorGeneracion($simbolo->linea, $simbolo->columna, "el rango de '{$d['nombre']}' debe ser [minimo, maximo].");
-                }
-                $this->dispositivos[$i]['rango'] = [$rango[0] + 0, $rango[1] + 0];
-            } else {
-                $this->dispositivos[$i]['valores'] = $config['valores'] ?? $this->ValoresDigitales($simbolo);
-            }
-        }
-    }
-
-
-    /*
-     * Valores de un sensor digital [bajo, alto]:
-     * bajo = su valor inicial (o 'ninguno'),
-     * alto = la primera constante con la que se compara.
-     */
-    private function ValoresDigitales(Simbolo $sensor): array
-    {
-        $inicial = $sensor->inicial;
-        $bajo = $inicial !== null && $inicial->tipo !== 'numero' ? $inicial->valor : 'ninguno';
-        $alto = null;
-
-        foreach ($sensor->constantes as $c) {
-            if ($c['comparacion'] && $c['valor'] !== $bajo) {
-                $alto = $c['valor'];
-                break;
-            }
-        }
-
-        return [$bajo, $alto ?? 'activo'];
-    }
-
-
-    /* ============================================================
-     * 2. PINES
-     * ============================================================
-     */
-
-    private function AsignarPines(): void
-    {
-        $ocupados = [];
-
-        /* Primero los que indica el archivo de pines. */
-        foreach ($this->dispositivos as $i => $d) {
-            $config = $this->Configuracion($d);
-
-            if (($d['tipo'] === SENSOR && $d['lectura'] === 'ninguna') || !array_key_exists('pin', $config)) {
-                continue;
-            }
-
-            $pin = $config['pin'];
-            $s = $d['simbolo'];
-
-            if (!is_int($pin) || $pin < 0 || $pin > 39) {
-                throw new ErrorGeneracion($s->linea, $s->columna, "el pin de '{$this->Descripcion($d)}' no es valido.");
-            }
-
-            if ($d['tipo'] !== SENSOR && in_array($pin, self::SOLO_ENTRADA, true)) {
-                throw new ErrorGeneracion(
-                    $s->linea,
-                    $s->columna,
-                    "el pin $pin del ESP32 solo es de entrada; no sirve para '{$this->Descripcion($d)}'."
-                );
-            }
-
-            if (isset($ocupados[$pin])) {
-                throw new ErrorGeneracion(
-                    $s->linea,
-                    $s->columna,
-                    "el pin $pin esta asignado a '{$ocupados[$pin]}' y a '{$this->Descripcion($d)}'."
-                );
-            }
-
-            $ocupados[$pin] = $this->Descripcion($d);
-            $this->dispositivos[$i]['pin'] = $pin;
-        }
-
-        /* Después, los demás en orden de declaración. */
-        foreach ($this->dispositivos as $i => $d) {
-            if ($d['pin'] !== null || ($d['tipo'] === SENSOR && $d['lectura'] === 'ninguna')) {
-                continue;
-            }
-
-            $libres = match (true) {
-                $d['tipo'] !== SENSOR => self::PINES_SALIDA,
-                $d['lectura'] === 'analogico' => self::PINES_ANALOGICOS,
-                default => self::PINES_DIGITALES
-            };
-
-            $pin = null;
-
-            foreach ($libres as $candidato) {
-                if (!isset($ocupados[$candidato])) {
-                    $pin = $candidato;
-                    break;
-                }
-            }
-
-            if ($pin === null) {
-                throw new ErrorGeneracion(
-                    $d['simbolo']->linea,
-                    $d['simbolo']->columna,
-                    "no quedan pines libres para '{$this->Descripcion($d)}'; indiquelos en el archivo de pines."
-                );
-            }
-
-            $ocupados[$pin] = $this->Descripcion($d);
-            $this->dispositivos[$i]['pin'] = $pin;
-        }
-    }
-
-
-    /* Configuración de un dispositivo: siempre como arreglo. */
-    private function Configuracion(array $d): array
-    {
-        $claves = [
-            "{$d['edificio']}.{$d['espacio']}.{$d['nombre']}",
-            "{$d['espacio']}.{$d['nombre']}",
-            $d['nombre']
-        ];
-
-        foreach ($claves as $clave) {
-            if (array_key_exists($clave, $this->configuracion)) {
-                $valor = $this->configuracion[$clave];
-                return is_array($valor) ? $valor : ['pin' => $valor];
-            }
-        }
-
-        return [];
-    }
-
-
-    /* ============================================================
-     * 3. ESCRITURA DEL PROGRAMA
-     * ============================================================
-     */
-
-    private function Escribir(ProgramaIntermedio $programa, string $origen): string
-    {
-        $tipos = array_unique(array_map(
-            fn (array $d): string => $d['tipo'] === SENSOR ? 'sensor_' . $d['valor'] : $d['simbolo']->NombreTipo(),
-            $this->dispositivos
-        ));
+        $tipos = $this->TiposUsados();
         $eventos = array_keys($programa->eventos);
 
         $c = [];
@@ -613,12 +341,6 @@ class GeneradorArduino
     }
 
 
-    private function Id(Operando $o): string
-    {
-        return $this->dispositivos[$this->porSimbolo[$o->simbolo->id]]['id'];
-    }
-
-
     private function DeclaracionDispositivo(array $d): string
     {
         $nombre = self::Cadena($d['nombre']);
@@ -654,20 +376,11 @@ class GeneradorArduino
 
 
     /* ============================================================
-     * 4. TEXTOS
+     * 2. TEXTOS
      * ============================================================
      */
 
-    private function Descripcion(array $d): string
-    {
-        $tipo = $d['simbolo']->NombreTipo();
-        $lugar = $this->variosEdificios ? "{$d['edificio']}.{$d['espacio']}" : $d['espacio'];
-
-        return "$tipo {$d['nombre']} ($lugar)";
-    }
-
-
-    private function Conexion(array $d): string
+    protected function Conexion(array $d): string
     {
         return match ($d['tipo']) {
             LUZ, CAMARA => 'LED + resistencia 220 ohm a GND',
@@ -682,33 +395,8 @@ class GeneradorArduino
     }
 
 
-    /* Convierte un nombre de DOMUS en un identificador válido de C++. */
-    private static function Identificador(string $nombre): string
-    {
-        $nombre = strtr($nombre, [
-            'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u', 'ñ' => 'n',
-            'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U', 'Ñ' => 'N'
-        ]);
-        $nombre = preg_replace('/[^A-Za-z0-9_]/', '_', $nombre);
-
-        return ctype_digit($nombre[0] ?? '0') ? 'e' . $nombre : $nombre;
-    }
-
-
-    private static function Escapar(string $texto): string
-    {
-        return addcslashes($texto, "\"\\");
-    }
-
-
-    private static function Cadena(string $texto): string
-    {
-        return '"' . self::Escapar($texto) . '"';
-    }
-
-
     /* ============================================================
-     * 5. BIBLIOTECA DEL PROGRAMA GENERADO
+     * 3. BIBLIOTECA DEL PROGRAMA GENERADO
      *
      * Solo se incluyen los tipos que el programa usa.
      * ============================================================

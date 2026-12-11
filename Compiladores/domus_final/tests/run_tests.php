@@ -18,6 +18,9 @@
  *    un .ino para cada programa aceptado por el semantico, detecta
  *    los errores de generacion y, si hay g++, el .ino compila y se
  *    simula con tests/arduino_simulado.
+ * 6b. El generador de Python para Raspberry Pi: el mismo codigo
+ *    intermedio, otro destino; si hay Python, los .py compilan y
+ *    se simulan con tests/raspberry_simulado.
  * 7. El compilador completo: 'controlar' y 'en' se aceptan;
  *    'ejecutar' y las rutas con punto se rechazan.
  * 8. Codigo intermedio (tres direcciones).
@@ -576,8 +579,8 @@ foreach ($casosAST as $nombre => $caso) {
  * ------------------------------------------------------------
  */
 
-/* Las fases 3 a 7: AST, semántico, intermedio, optimización y .ino. */
-function GenerarIno(string $codigo, array $pines = [], bool $optimizar = true): string
+/* Las fases 3 a 7: AST, semántico, intermedio, optimización y programa (.ino o .py). */
+function GenerarIno(string $codigo, array $pines = [], bool $optimizar = true, string $destino = 'esp32'): string
 {
     $arbol = ConstruirAST($codigo);
     $semantico = new AnalizadorSemantico(0, 5);
@@ -592,7 +595,7 @@ function GenerarIno(string $codigo, array $pines = [], bool $optimizar = true): 
         $intermedio = (new Optimizador())->Optimizar($intermedio);
     }
 
-    return (new GeneradorArduino($pines))->Generar($intermedio, $semantico->getTabla(), 'prueba.domus');
+    return Generador::Crear($destino, $pines)->Generar($intermedio, $semantico->getTabla(), 'prueba.domus');
 }
 
 function Registrar(bool $correcto, string $nombre, string $detalle = ''): void
@@ -814,6 +817,152 @@ if ($codigoSalida !== 0) {
     }
 }
 
+/* ------------------------------------------------------------
+ * 6b. Generador de Python para Raspberry Pi (.py)
+ *
+ *     El MISMO codigo intermedio, otro destino. Si hay Python,
+ *     los .py se compilan y se simulan con tests/raspberry_simulado.
+ * ------------------------------------------------------------
+ */
+
+$generadosPy = [];
+
+foreach (PROGRAMAS as $nombrePrograma => $codigo) {
+    if (ErroresSemanticos($codigo) !== []) {
+        continue;   // ya se informo en la seccion del .ino
+    }
+
+    try {
+        $py = GenerarIno($codigo, [], true, 'raspberry');
+        $ruta = $carpetaIno . '/' . preg_replace('/\W+/', '_', $nombrePrograma) . '.py';
+        file_put_contents($ruta, $py);
+        $generadosPy[] = $ruta;
+    } catch (Throwable $e) {
+        Probar(false, "py: $nombrePrograma", $e->getMessage());
+    }
+}
+
+Probar(count($generadosPy) > 0, 'py: se genera un .py para cada programa aceptado (' . count($generadosPy) . ')');
+
+/* nombre => [código, pines, texto que debe aparecer en el .py] */
+$casosPy = [
+    'pines GPIO y canales del MCP3008' => [
+        'edificio A { piso 1 { sala { luz l1; sensor t; sensor m = no; } } controlar { si m == detectado { } } }',
+        ['l1' => 26, 'sala.t' => ['pin' => 3, 'rango' => [10, 40]]],
+        ['l1_sala = Luz("l1", "sala", 26)', 't_sala = SensorNumero("t", "sala", 3, 0, 10, 40)',
+         'm_sala = SensorTexto("m", "sala", 23, "no", "no", "detectado")', 'from gpiozero import DigitalInputDevice, LED, MCP3008']
+    ],
+    'sino si se traduce a una maquina de bloques' => [
+        'edificio A { piso 1 { s { sensor t; luz l; } } controlar { si t > 3 { encender l; } sino si t > 1 { apagar l; } sino { estado l; } } }',
+        [],
+        ['bloque = "inicio"', 'while True:', "if not t2:", 'bloque = "L1"', 'elif bloque == "L1":', 'l_s.estado()', "            break"]
+    ],
+    'cuando como objeto Evento' => [
+        'edificio A { piso 1 { s { sensor m = ninguno; luz l; } } controlar { cuando m == detectado { encender l; } m = detectado; } }',
+        [],
+        ['cuando1 = Evento(condicion_cuando1, cuerpo_cuando1)', 'cuando1.activar()', 'm_s.asignar("detectado")',
+         't2 = (t1 == "detectado")', "def revisar_eventos():\n    cuando1.revisar()"]
+    ],
+    'y / o en Python' => [
+        'edificio A { piso 1 { s { sensor a; sensor b; luz l; } } controlar { si a > 1 y (b < 2 o b == 5) { encender l; } } }',
+        [],
+        ['t6 = t4 or t5', 't7 = t2 and t6']
+    ],
+    'sensor sin conexion' => [
+        'edificio A { piso 1 { s { sensor t = 5; } } }',
+        ['t' => ['lectura' => 'ninguna']],
+        ['t_s = SensorNumero("t", "s", None, 5, 0, 100)']
+    ]
+];
+
+foreach ($casosPy as $nombre => [$codigo, $pines, $esperados]) {
+    try {
+        $py = GenerarIno($codigo, $pines, true, 'raspberry');
+        $faltan = array_filter($esperados, fn (string $t): bool => !str_contains($py, $t));
+        Probar($faltan === [], "py: $nombre", 'falta: ' . implode(' | ', $faltan));
+    } catch (Throwable $e) {
+        Probar(false, "py: $nombre", $e->getMessage());
+    }
+}
+
+/* nombre => [código, pines, parte del mensaje de error] */
+$erroresPy = [
+    'GPIO del bus SPI' => ['edificio A { piso 1 { s { luz a; } } }', ['a' => 10], 'lo usa el conversor MCP3008'],
+    'GPIO fuera de rango' => ['edificio A { piso 1 { s { luz a; } } }', ['a' => 30], 'GPIO 2 a 27'],
+    'canal del MCP3008 inexistente' => ['edificio A { piso 1 { s { sensor t; } } }', ['t' => 9], 'canal de 0 a 7'],
+    'GPIO repetido' => ['edificio A { piso 1 { s { luz a; luz b; } } }', ['a' => 17, 'b' => 17], 'esta asignado'],
+    'canal y GPIO con el mismo numero no chocan' => ['edificio A { piso 1 { s { luz a; sensor t; } } }', ['a' => 5, 't' => 5], '']
+];
+
+foreach ($erroresPy as $nombre => [$codigo, $pines, $mensaje]) {
+    try {
+        GenerarIno($codigo, $pines, true, 'raspberry');
+        Probar($mensaje === '', "py: error: $nombre", 'no se detecto el error');
+    } catch (ErrorGeneracion $e) {
+        Probar($mensaje !== '' && str_contains($e->getMessage(), $mensaje), "py: error: $nombre", $e->getMessage());
+    }
+}
+
+/* Compilar con Python y simular (solo si Python está instalado). */
+$python = __DIR__ . '/raspberry_simulado';
+[$codigoSalida] = Lanzar(['python', '--version'], 30);
+
+if ($codigoSalida !== 0) {
+    echo "[--]    py: Python no esta instalado (o no respondio); se omite la compilacion\n";
+} else {
+    $fallidos = [];
+
+    foreach ($generadosPy as $ruta) {
+        [$codigoSalida, $salida] = Lanzar(['python', '-B', '-X', 'utf8', '-c', 'import sys; compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1], "exec")', $ruta], 60);
+        if ($codigoSalida !== 0) {
+            $fallidos[] = basename($ruta) . ': ' . substr($salida, 0, 500);
+        }
+    }
+
+    Probar($fallidos === [], 'py: los ' . count($generadosPy) . ' .py compilan con Python', implode("\n", $fallidos));
+
+    /* Simulación: el mismo programa que el .ino, ahora en la Raspberry Pi. */
+    $py = $carpetaIno . '/simulacion.py';
+    file_put_contents($py, GenerarIno(
+        'edificio A { piso 1 { s { sensor t = 20; luz l; ventilador v; } } controlar {'
+        . ' cuando t > 30 { encender l; velocidad v = 2; encender v; } } }',
+        ['l' => 5, 'v' => 6, 't' => 0],
+        true,
+        'raspberry'
+    ));
+
+    /* CH0=0 -> t = 0 (no dispara); CH0=1 -> t = 100 (dispara). */
+    [, $texto] = Lanzar(['python', '-B', '-X', 'utf8', "$python/simulador.py", $py, 'CH0=0', 'CH0=1'], 60);
+    $texto = str_replace("\r\n", "\n", $texto);
+    $antes = strstr($texto, '--- CH0 = 1', true);
+    Probar(
+        $antes !== false
+        && !str_contains($antes, '[GPIO5 -> on]')
+        && str_contains($texto, "[GPIO5 -> on]\nl (s): encendido")
+        && str_contains($texto, '[GPIO6 -> PWM 0.40]'),
+        'py: simulacion: cuando reacciona al sensor',
+        $texto
+    );
+}
+
+/* El destino se elige en el compilador completo. */
+$enPi = Compilador::Compilar(
+    'edificio A { piso 1 { s { luz l; } } controlar { encender l; } }', [], 'casa.domus', true, 'raspberry'
+);
+Probar(
+    $enPi['aceptado'] && $enPi['extension'] === 'py' && $enPi['destino'] === 'raspberry'
+    && str_contains($enPi['codigo'], "def controlar_A():\n    # linea 1\n    l_s.encender()")
+    && ($enPi['conexiones'][0]['pin'] ?? null) === 'GPIO17',
+    'py: el compilador genera Python con destino raspberry'
+);
+
+try {
+    Generador::Crear('arduino_uno');
+    Probar(false, 'py: destino desconocido', 'no se detecto');
+} catch (InvalidArgumentException $e) {
+    Probar(str_contains($e->getMessage(), 'esp32 o raspberry'), 'py: destino desconocido', $e->getMessage());
+}
+
 array_map('unlink', glob("$carpetaIno/*") ?: []);
 @rmdir($carpetaIno);
 
@@ -868,8 +1017,8 @@ $casosCompilador = [
 foreach ($casosCompilador as $nombre => [$codigo, $fase]) {
     $r = Compilador::Compilar($codigo, [], 'final.domus');
     $correcto = $fase === null
-        ? $r['aceptado'] && $r['ast'] !== null && str_contains($r['ino'], 'void controlar_Universidad() {')
-            && str_contains($r['ino'], 'encender(principal_A101);') && str_contains($r['ino'], 'cerrar(entrada_sala1);')
+        ? $r['aceptado'] && $r['ast'] !== null && str_contains($r['codigo'], 'void controlar_Universidad() {')
+            && str_contains($r['codigo'], 'encender(principal_A101);') && str_contains($r['codigo'], 'cerrar(entrada_sala1);')
         : !$r['aceptado'] && $r['fase'] === $fase;
 
     if ($correcto) {

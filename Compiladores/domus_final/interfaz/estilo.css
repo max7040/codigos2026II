@@ -1218,3 +1218,18 @@ td.normal { font-family: inherit; white-space: normal; color: var(--tenue); }
   .ambiente-cuerpo { grid-template-columns: 1fr; }
   .escena3d { height: 420px; }
 }
+
+/* ---------------- placa de destino ---------------- */
+
+.selector-placa { padding-right: 6px; cursor: default; }
+.selector-placa select {
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+}
+.selector-placa select option { background: var(--superficie-2); color: inherit; }
+.selector-placa:focus-within { border-color: var(--acento); }

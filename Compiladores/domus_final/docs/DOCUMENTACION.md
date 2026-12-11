@@ -39,7 +39,8 @@ flowchart LR
     I -->|tres direcciones| O[6. Optimización]
     O -->|código optimizado| G[7. Generación]
     TS -.-> G
-    G --> INO[programa.ino]
+    G --> INO[programa.ino<br>ESP32]
+    G --> PY[programa.py<br>Raspberry Pi]
     O -.-> SIM[Simulador<br>de la interfaz]
 ```
 
@@ -51,7 +52,7 @@ flowchart LR
 | 4. Semántico | `compilador/4_semantico/` | árbol → tabla de símbolos, árbol decorado |
 | 5. Intermedio | `compilador/5_intermedio/` | árbol → código de tres direcciones |
 | 6. Optimización | `compilador/6_optimizacion/Optimizador.php` | intermedio → intermedio |
-| 7. Generación | `compilador/7_generador/GeneradorArduino.php` | intermedio + símbolos → C++ |
+| 7. Generación | `compilador/7_generador/` | intermedio + símbolos → C++ (ESP32) o Python (Raspberry Pi) |
 
 `compilador/Compilador.php` une las fases. Si una fase encuentra errores, las
 siguientes no se ejecutan. Las fases 1, 2 y 4 informan **todos** sus errores, no
@@ -514,6 +515,21 @@ siempre es verdadera: el 'sino' nunca se ejecuta".
 
 ## 8. Generación de código
 
+Es la única fase que depende de la placa. Está dividida en una clase base y una
+subclase por destino (`--destino` en la consola, selector de placa en la interfaz):
+
+| Clase | Qué hace |
+|---|---|
+| `Generador` | lo común: dispositivos desde la tabla de símbolos, tipo y lectura de cada sensor, asignación y validación de pines, tabla de conexiones |
+| `GeneradorArduino` | ESP32: pines del ESP32 y C++ para el Arduino IDE (`.ino`) |
+| `GeneradorPython` | Raspberry Pi: GPIO (BCM), conversor MCP3008 y Python con gpiozero (`.py`) |
+
+Las dos subclases reciben **el mismo código intermedio**: el front-end y el
+optimizador no saben para qué placa se compila. Esto es lo que permite cambiar
+de destino escribiendo solo un back-end nuevo.
+
+### 8.1 ESP32 (C++)
+
 `GeneradorArduino.php` traduce cada procedimiento del código intermedio a una
 función de C++. Los dispositivos salen de la tabla de símbolos y los pines, del
 archivo de pines o se asignan solos.
@@ -552,6 +568,66 @@ salió.
 | puerta | servo: 90° abierta, 0° cerrada |
 | sensor numérico | entrada analógica (0..4095 escalado a su rango) |
 | sensor de texto | entrada digital (alto / bajo) |
+
+### 8.2 Raspberry Pi (Python)
+
+`GeneradorPython.php` traduce el mismo código intermedio a Python con la
+biblioteca `gpiozero`.
+
+| Intermedio | Python |
+|---|---|
+| `t1 = leer temperatura[sala]` | `t1 = temperatura_sala.valor` |
+| `t2 = t1 > 30` | `t2 = (t1 > 30)` |
+| `t5 = t2 y t4` | `t5 = t2 and t4` |
+| `si_falso t5 ir L1` | `if not t5: bloque = "L1"; continue` |
+| `ir L2` | `bloque = "L2"; continue` |
+| `encender principal[sala]` | `principal_sala.encender()` |
+| `velocidad v1[sala] = 4` | `v1_sala.cambiar_velocidad(4)` |
+| `activar_evento 1` | `cuando1.activar()` |
+| `retornar t2` | `return t2` |
+
+**Saltos sin `goto`.** Python no tiene `goto`. Un procedimiento con saltos se corta
+en **bloques básicos**, uno por cada etiqueta a la que alguien salta, y se escribe
+como una máquina de estados:
+
+```python
+def controlar_A():
+    bloque = "inicio"
+    while True:
+        if bloque == "inicio":
+            t1 = t_s.valor
+            t2 = (t1 > 30)
+            if not t2:            # si_falso t2 ir L1
+                bloque = "L1"
+                continue
+            v_s.encender()
+            bloque = "L2"         # ir L2
+            continue
+        elif bloque == "L1":
+            l_s.estado()
+            bloque = "L2"         # sin salto: sigue el bloque siguiente
+            continue
+        elif bloque == "L2":
+            break
+```
+
+Un procedimiento sin saltos (como `condicion_cuandoN`) se escribe tal cual.
+
+**Eventos.** Cada `cuando` es un objeto `Evento(condicion, cuerpo)` con `activo` y
+`antes`: la misma detección de flanco que en el ESP32.
+
+**Pines.** La Raspberry Pi no tiene entradas analógicas, así que los sensores
+numéricos se leen con un conversor **MCP3008** (8 canales, por SPI): para ellos el
+"pin" del archivo de pines es el canal (0–7). Los canales y los GPIO no chocan
+aunque tengan el mismo número. Los GPIO 8–11 están reservados para el SPI.
+
+| Dispositivo | Clase de gpiozero |
+|---|---|
+| luz, camara | `LED` |
+| ventilador | `PWMOutputDevice` (velocidad / 5) |
+| puerta | `AngularServo`: 90° abierta, 0° cerrada |
+| sensor numérico | `MCP3008` (0..1 escalado a su rango) |
+| sensor de texto | `DigitalInputDevice` |
 
 ---
 
@@ -746,7 +822,7 @@ php domus.php casa.domus --tokens --ast --simbolos --intermedio --optimizado
 
 ## 11. Pruebas
 
-`php tests/run_tests.php` ejecuta 168 pruebas:
+`php tests/run_tests.php` ejecuta 183 pruebas:
 
 | Sección | Qué prueba |
 |---|---|
@@ -754,6 +830,7 @@ php domus.php casa.domus --tokens --ast --simbolos --intermedio --optimizado
 | 4 | reglas semánticas (32 casos) |
 | 5 | forma del AST |
 | 6 | el `.ino` generado; si hay `g++`, que compile y que un `cuando` reaccione a un sensor en una simulación |
+| 6b | el `.py` para Raspberry Pi: pines, máquina de bloques, errores de pines; si hay `python`, que compile y la misma simulación con una gpiozero falsa |
 | 7 | el compilador completo |
 | 8 | código intermedio |
 | 9 | cada optimización y sus advertencias |

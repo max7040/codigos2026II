@@ -3,7 +3,9 @@
 /* ============================================================
  * API DE LA INTERFAZ WEB
  *
- *   POST api.php   {codigo, pines, nombre, optimizar}  ->  resultado de cada fase (JSON)
+ *   POST api.php   {codigo, pines, nombre, optimizar, destino}  ->  resultado de cada fase (JSON)
+ *
+ *   destino: 'esp32' (C++, .ino) o 'raspberry' (Python, .py)
  *
  * Todo el trabajo lo hace compilador/Compilador.php; este
  * archivo solo recibe el programa y devuelve el resultado.
@@ -54,8 +56,14 @@ if ($textoPines !== '') {
     }
 }
 
+$destino = (string)($entrada['destino'] ?? 'esp32');
+
+if (!isset(Generador::DESTINOS[$destino])) {
+    Responder(['error' => "Destino desconocido: $destino"], 400);
+}
+
 $inicio = microtime(true);
-$resultado = Compilador::Compilar($codigo, $pines, "$nombre.domus", ($entrada['optimizar'] ?? true) !== false);
+$resultado = Compilador::Compilar($codigo, $pines, "$nombre.domus", ($entrada['optimizar'] ?? true) !== false, $destino);
 $resultado['milisegundos'] = round((microtime(true) - $inicio) * 1000, 1);
 
 unset($resultado['programa']);   // objetos PHP: solo para la consola

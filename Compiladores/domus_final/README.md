@@ -1,16 +1,17 @@
-# DOMUS: compilador de domótica para ESP32
+# DOMUS: compilador de domótica para casas inteligentes
 
 DOMUS es un lenguaje para describir un edificio (pisos, espacios y dispositivos)
 y programar lo que hacen sus dispositivos. El compilador, escrito en PHP, lee un
-archivo `.domus`, lo analiza y lo traduce en 7 fases y genera un programa Arduino
-(`.ino`) listo para cargar en un ESP32. La interfaz web incluye además un
+archivo `.domus`, lo analiza y lo traduce en 7 fases y genera el programa para la
+placa elegida: **C++ (`.ino`) para un ESP32** o **Python (`.py`) para una Raspberry Pi**.
+Las fases 1 a 6 no dependen de la placa; solo la última cambia. La interfaz web incluye además un
 **simulador**: el edificio en 3D (o en plano) que ejecuta el programa sin necesidad
 de placa, con un modelo del ambiente (temperatura, personas, hora del día).
 
 ```
              ┌──────────── análisis ────────────┐   ┌──────────────── síntesis ────────────────┐
-programa.domus → léxico → sintáctico → AST → semántico → intermedio → optimización → generador → programa.ino
-                                               │                                  │
+programa.domus → léxico → sintáctico → AST → semántico → intermedio → optimización → generador ─┬→ programa.ino (ESP32)
+                                               │                                  │                └→ programa.py  (Raspberry Pi)
                                        tabla de símbolos                 simulador (interfaz)
 ```
 
@@ -22,7 +23,7 @@ programa.domus → léxico → sintáctico → AST → semántico → intermedio
 | 4. Semántico | árbol → tabla de símbolos | ámbitos, ubicaciones con `en`, tipos y acciones válidas; decora el árbol |
 | 5. Intermedio | árbol → código de tres direcciones | instrucciones simples con temporales (`t1`) y saltos (`L1`) |
 | 6. Optimización | intermedio → intermedio | constantes, lecturas repetidas, saltos, código muerto, acciones redundantes |
-| 7. Generación | intermedio → C++ | el `.ino` para el ESP32, con pines asignados |
+| 7. Generación | intermedio → C++ o Python | el `.ino` para el ESP32 o el `.py` para la Raspberry Pi, con pines asignados |
 
 La explicación técnica de cada fase (gramática, autómatas, tabla de transiciones,
 tabla de símbolos, código intermedio y optimizaciones, con un ejemplo completo)
@@ -62,8 +63,10 @@ domus_final/
 │   │   └── GeneradorIntermedio.php
 │   ├── 6_optimizacion/    Fase 6: mejora el código intermedio
 │   │   └── Optimizador.php
-│   ├── 7_generador/       Fase 7: código intermedio → C++ para Arduino/ESP32
-│   │   └── GeneradorArduino.php
+│   ├── 7_generador/       Fase 7: código intermedio → programa para la placa
+│   │   ├── Generador.php           lo común: dispositivos, sensores, pines (clase base)
+│   │   ├── GeneradorArduino.php    ESP32 → C++ (.ino)
+│   │   └── GeneradorPython.php     Raspberry Pi → Python (.py, gpiozero)
 │   └── Compilador.php     Une las 7 fases; lo usan la consola, la interfaz y las pruebas
 │
 ├── interfaz/              Interfaz web
@@ -79,7 +82,8 @@ domus_final/
 │
 ├── tests/
 │   ├── run_tests.php      todas las pruebas
-│   └── arduino_simulado/  Arduino.h falso para compilar y ejecutar el .ino en la PC
+│   ├── arduino_simulado/  Arduino.h falso para compilar y ejecutar el .ino en la PC
+│   └── raspberry_simulado/ gpiozero falsa para ejecutar el .py en la PC
 │
 └── generado/              Salida del compilador (se crea sola; está en .gitignore)
 ```
@@ -95,19 +99,21 @@ php domus.php <programa.domus> [opciones]
 
 | Opción | Qué hace |
 |---|---|
-| `-o archivo.ino` | Dónde escribir el resultado (por defecto `generado/<nombre>/<nombre>.ino`) |
+| `--destino placa` | `esp32` (C++, por defecto) o `raspberry` (Python) |
+| `-o archivo` | Dónde escribir el resultado (por defecto `generado/<nombre>/<nombre>.ino` o `.py`) |
 | `--pines archivo.json` | Asigna los pines a mano (ver abajo) |
-| `--verificar` | Solo revisa errores; no escribe el `.ino` |
+| `--verificar` | Solo revisa errores; no escribe el programa |
 | `--tokens` | Muestra la tabla de tokens |
 | `--sintactico` | Muestra el recorrido del autómata de pila |
 | `--ast` | Dibuja el árbol de sintaxis abstracta |
 | `--simbolos` | Muestra la tabla de símbolos |
 | `--intermedio` | Muestra el código intermedio |
 | `--optimizado` | Muestra el código optimizado y cada optimización |
-| `-O0` | No optimiza: el `.ino` sale del código intermedio tal cual |
+| `-O0` | No optimiza: el programa sale del código intermedio tal cual |
 | `-h`, `--ayuda` | Ayuda |
 
-En Windows también funciona `domus casa.domus -o casa.ino`.
+En Windows también funciona `domus casa.domus -o casa.ino`. Para la Raspberry Pi:
+`php domus.php casa.domus --destino raspberry`.
 
 Los errores salen como en gcc, con la línea y una marca en la columna; se muestran
 todos, no solo el primero, y al final las advertencias:
@@ -135,10 +141,12 @@ http://localhost:8080. Necesita PHP en el PATH.
 - Compila mientras se escribe; las 7 fases se ponen en verde, o en rojo la que falla.
 - Cada error se marca en rojo en su línea, y cada advertencia en amarillo; un clic
   en la lista de problemas lleva a la línea.
-- Pestañas: **Resumen**, **Simulación**, **Conexiones** (dibujo de la placa ESP32 con
+- Selector de **placa** en la barra: ESP32 (C++) o Raspberry Pi (Python). Cada placa
+  guarda su propia configuración de pines.
+- Pestañas: **Resumen**, **Simulación**, **Conexiones** (dibujo de la placa con
   cada dispositivo en su pin), **Tokens**, **Sintáctico**, **AST** (con el símbolo al
   que apunta cada nombre), **Símbolos**, **Intermedio** (antes y después de optimizar,
-  con la lista de optimizaciones), **Código .ino** y **Pines**.
+  con la lista de optimizaciones), **Código .ino / .py** y **Pines**.
 
 ### Simulación: el edificio en 3D
 
@@ -246,6 +254,32 @@ y cada instrucción lleva como comentario la instrucción intermedia de la que s
 Para probarlo en una placa real (materiales, circuito, Arduino IDE y la salida
 esperada) vea [docs/PRUEBA_ESP32.md](docs/PRUEBA_ESP32.md).
 
+## Qué hace el `.py` generado (Raspberry Pi)
+
+Sale del **mismo código intermedio** que el `.ino`. Usa la biblioteca `gpiozero`, que
+viene con Raspberry Pi OS; se ejecuta con `python3 programa.py` (Ctrl+C para detener).
+
+- Cada procedimiento del código intermedio es una función de Python. Python no tiene
+  `goto`: un procedimiento con saltos se escribe como una **máquina de bloques**
+  (`while True` con un bloque por etiqueta; saltar es cambiar de bloque).
+- Cada `cuando` es un objeto `Evento` con la misma detección de flanco que en el ESP32.
+- `iniciar()` ejecuta `controlar`; `paso()` lee los sensores y revisa los eventos, cada 100 ms.
+
+| Dispositivo | Conexión en la Raspberry Pi (numeración BCM) |
+|---|---|
+| luz, camara | `LED` (LED + resistencia de 220 Ω) |
+| ventilador | `PWMOutputDevice`; velocidad / 5 |
+| puerta | `AngularServo`: 90° abierta, 0° cerrada |
+| sensor numérico | la Pi no tiene entradas analógicas: conversor **MCP3008** por SPI; el pin es el canal (0–7) |
+| sensor de texto | `DigitalInputDevice` (botón a 3V3) |
+
+Pines automáticos: salidas en GPIO 17, 27, 22, 5, 6, 13…; sensores digitales en
+GPIO 23, 24, 25, 4, 18; numéricos en los canales 0–7 del MCP3008. Los GPIO 8–11 quedan
+para el bus SPI del conversor.
+
+**Agregar otra placa:** una subclase de `Generador` (pines de la placa y cómo se
+escribe cada instrucción) y una línea en `Generador::DESTINOS`. Las fases 1 a 6 no cambian.
+
 ## Pines
 
 Si no se indican, se asignan solos: salidas en 2, 4, 5, 18, 19, 21, 22, 23, 25…;
@@ -275,7 +309,8 @@ léxico y sintáctico, semántico, AST, código intermedio, cada optimización,
 recuperación de errores, advertencias, tabla de símbolos y el compilador completo.
 Si hay `g++` en el PATH, además compilan cada `.ino` generado contra
 `tests/arduino_simulado` y ejecutan una simulación que comprueba que un `cuando`
-reacciona a un sensor.
+reacciona a un sensor. Si hay `python`, hacen lo mismo con cada `.py` generado
+usando la `gpiozero` simulada de `tests/raspberry_simulado`.
 
 ## Código intermedio y optimización
 

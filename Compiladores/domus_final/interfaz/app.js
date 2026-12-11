@@ -19,6 +19,37 @@ const resaltado = $('resaltado');
 const numeros = $('numeros');
 const textoPines = $('pines');
 
+/* Placa de destino: cambia el programa generado, la placa dibujada y los pines. */
+const PLACAS = {
+  esp32: {
+    nombre: 'el ESP32', extension: 'ino', lenguaje: 'C++ (Arduino)', lineas: 'líneas de C++',
+    ayudaCodigo: 'En el Arduino IDE el archivo debe ir en una carpeta con su mismo nombre.',
+    ayudaConexiones: 'Qué conectar en cada pin del ESP32 (DevKit de 30 pines). Los pines salen de la pestaña <b>Pines</b> o se asignan solos.',
+    leyenda: 'Salidas: 2, 4, 5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33 · Analógicos: 34, 35, 36, 39 · Digitales: 13–17'
+  },
+  raspberry: {
+    nombre: 'la Raspberry Pi', extension: 'py', lenguaje: 'Python (Raspberry Pi)', lineas: 'líneas de Python',
+    ayudaCodigo: 'En la Raspberry Pi se ejecuta con <code>python3 archivo.py</code> (gpiozero viene con Raspberry Pi OS).',
+    ayudaConexiones: 'Qué conectar en cada GPIO de la Raspberry Pi (numeración BCM, conector de 40 pines). Los sensores numéricos van a un canal (CH) del conversor MCP3008.',
+    leyenda: 'Salidas: GPIO 17, 27, 22, 5, 6, 13, 19, 26, 12, 16, 20, 21 · Digitales: GPIO 23, 24, 25, 4, 18 · Sensores numéricos: canal 0–7 del MCP3008 · GPIO 8–11 reservados (SPI)'
+  }
+};
+
+let destino = PLACAS[localStorage.getItem('domus.destino')] ? localStorage.getItem('domus.destino') : 'esp32';
+
+/* Cada placa guarda su propia configuración de pines. */
+const clavePines = () => destino === 'esp32' ? 'domus.pines' : `domus.pines.${destino}`;
+
+function aplicarDestino() {
+  const placa = PLACAS[destino];
+  $('destino').value = destino;
+  document.querySelectorAll('[data-texto-codigo]').forEach((e) => { e.textContent = `${e.dataset.textoCodigo} .${placa.extension}`; });
+  $('lenguaje-salida').textContent = `DOMUS → ${placa.lenguaje}`;
+  $('ayuda-codigo').innerHTML = placa.ayudaCodigo;
+  $('ayuda-conexiones').innerHTML = placa.ayudaConexiones;
+  $('leyenda-pines').textContent = placa.leyenda;
+}
+
 const ALTO_LINEA = 21;
 const MARGEN = 12;
 const SANGRIA = '    ';
@@ -78,7 +109,7 @@ function plural(n, uno, varios) {
 function guardarLocal() {
   localStorage.setItem('domus.codigo', editor.value);
   localStorage.setItem('domus.nombre', nombre);
-  localStorage.setItem('domus.pines', textoPines.value);
+  localStorage.setItem(clavePines(), textoPines.value);
 }
 
 function marcarModificado(valor) {
@@ -324,7 +355,7 @@ async function compilar(manual = false) {
     const respuesta = await fetch('api.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ codigo: editor.value, pines: textoPines.value, nombre, optimizar: $('optimizar').checked })
+      body: JSON.stringify({ codigo: editor.value, pines: textoPines.value, nombre, optimizar: $('optimizar').checked, destino })
     });
     resultado = await respuesta.json();
     if (typeof resultado.error === 'string') throw new Error(resultado.error);
@@ -393,7 +424,7 @@ function mostrarResultado(r) {
     optimizacion: r.intermedio && r.optimizado
       ? (r.optimizaciones?.length ? `${r.intermedio.cantidad} → ${r.optimizado.cantidad}` : 'sin cambios')
       : '',
-    generacion: r.ino ? plural(r.ino.split('\n').length, 'línea', 'líneas') : ''
+    generacion: r.codigo ? plural(r.codigo.split('\n').length, 'línea', 'líneas') : ''
   };
 
   document.querySelectorAll('.fase').forEach((elemento) => {
@@ -427,16 +458,16 @@ function mostrarResultado(r) {
     $('estado-resultado').textContent = '✕ ' + plural(errores.length, 'error', 'errores') + textoAvisos;
   }
 
-  $('descargar').disabled = !r.ino;
+  $('descargar').disabled = !r.codigo;
 
   mostrarResumen(r);
-  mostrarConexiones(r.conexiones || []);
+  mostrarConexiones(r.conexiones || [], r.destino);
   mostrarTokens(r.tokens || []);
   mostrarSeguimiento(r.seguimiento || []);
   mostrarArbol(r.ast);
   mostrarSimbolos(r.simbolos || []);
   mostrarIntermedio(r);
-  mostrarIno(r.ino);
+  mostrarCodigo(r.codigo, r.extension);
   ponerContadores(r);
   Simulador.cargar(r);
 }
@@ -482,11 +513,12 @@ function mostrarResumen(r) {
   if (!editor.value.trim()) {
     html = vacio('Escriba un programa DOMUS o abra un archivo .domus.<br>Pulse <b>Referencia</b> (F1) para ver la sintaxis.');
   } else if (r.aceptado) {
-    const eventos = (r.ino.match(/^void cuando\d+\(\) \{/gm) || []).length;
+    const eventos = (r.codigo.match(/^(void cuando\d+\(\) \{|cuando\d+ = Evento\()/gm) || []).length;
+    const placa = PLACAS[r.destino] || PLACAS.esp32;
     html = `
       <div class="heroe ok">
         <div class="circulo">✓</div>
-        <div><h2>Listo para el ESP32</h2><p>El programa pasó las 7 fases del compilador${
+        <div><h2>Listo para ${placa.nombre}</h2><p>El programa pasó las 7 fases del compilador${
           r.advertencias?.length ? `, con ${plural(r.advertencias.length, 'advertencia', 'advertencias')}` : ''}.</p></div>
         <div class="botones-chicos">
           <button class="chico" data-ir="simulacion">Simular</button>
@@ -499,7 +531,7 @@ function mostrarResumen(r) {
         <div class="metrica"><b>${r.simbolos.length}</b><span>símbolos</span></div>
         <div class="metrica"><b>${r.intermedio.cantidad} → ${r.optimizado.cantidad}</b><span>instrucciones (optimizadas)</span></div>
         <div class="metrica"><b>${eventos}</b><span>eventos (cuando)</span></div>
-        <div class="metrica"><b>${r.ino.split('\n').length}</b><span>líneas de C++</span></div>
+        <div class="metrica"><b>${r.codigo.split('\n').length}</b><span>${placa.lineas}</span></div>
       </div>
       ${r.advertencias?.length ? `<h3>Advertencias</h3><ul class="lista-avisos">${r.advertencias.map((a) =>
         `<li data-linea="${a.linea}"><span class="lugar">línea ${a.linea}</span> ${escapar(a.mensaje)}</li>`).join('')}</ul>` : ''}
@@ -542,40 +574,58 @@ $('pagina-resumen').addEventListener('click', (e) => {
 });
 
 
-/* ---------------- conexiones (placa ESP32) ---------------- */
+/* ---------------- conexiones (placa) ---------------- */
 
-/* ESP32 DevKit de 30 pines, de arriba (antena) hacia abajo (USB). */
-const PINES_IZQUIERDA = ['EN', 'VP', 'VN', 'D34', 'D35', 'D32', 'D33', 'D25', 'D26', 'D27', 'D14', 'D12', 'D13', 'GND', 'VIN'];
-const PINES_DERECHA = ['D23', 'D22', 'TX0', 'RX0', 'D21', 'D19', 'D18', 'D5', 'TX2', 'RX2', 'D4', 'D2', 'D15', 'GND', '3V3'];
+/*
+ * Cada placa: sus pines de arriba hacia abajo y qué pin del
+ * programa corresponde a cada etiqueta (null = alimentación).
+ */
 const GPIO_ESPECIAL = { VP: 36, VN: 39, TX0: 1, RX0: 3, TX2: 17, RX2: 16 };
 
-function gpioDe(etiqueta) {
-  if (etiqueta in GPIO_ESPECIAL) return GPIO_ESPECIAL[etiqueta];
-  const m = etiqueta.match(/^D(\d+)$/);
-  return m ? +m[1] : null;
-}
+const DIBUJO_PLACA = {
+  /* ESP32 DevKit de 30 pines, de arriba (antena) hacia abajo (USB). */
+  esp32: {
+    titulo: 'ESP32', subtitulo: 'WROOM-32', color: '#0f2a22', borde: '#1d4a3a',
+    izquierda: ['EN', 'VP', 'VN', 'D34', 'D35', 'D32', 'D33', 'D25', 'D26', 'D27', 'D14', 'D12', 'D13', 'GND', 'VIN'],
+    derecha: ['D23', 'D22', 'TX0', 'RX0', 'D21', 'D19', 'D18', 'D5', 'TX2', 'RX2', 'D4', 'D2', 'D15', 'GND', '3V3'],
+    pin: (etiqueta) => {
+      if (etiqueta in GPIO_ESPECIAL) return String(GPIO_ESPECIAL[etiqueta]);
+      const m = etiqueta.match(/^D(\d+)$/);
+      return m ? m[1] : null;
+    }
+  },
+  /* Raspberry Pi: conector de 40 pines; izquierda = pines impares, derecha = pares. */
+  raspberry: {
+    titulo: 'Raspberry Pi', subtitulo: 'GPIO (BCM)', color: '#2a0f1c', borde: '#4a1d32',
+    izquierda: ['3V3', 'GPIO2', 'GPIO3', 'GPIO4', 'GND', 'GPIO17', 'GPIO27', 'GPIO22', '3V3', 'GPIO10',
+      'GPIO9', 'GPIO11', 'GND', 'ID_SD', 'GPIO5', 'GPIO6', 'GPIO13', 'GPIO19', 'GPIO26', 'GND'],
+    derecha: ['5V', '5V', 'GND', 'GPIO14', 'GPIO15', 'GPIO18', 'GND', 'GPIO23', 'GPIO24', 'GND',
+      'GPIO25', 'GPIO8', 'GPIO7', 'ID_SC', 'GND', 'GPIO12', 'GND', 'GPIO16', 'GPIO20', 'GPIO21'],
+    pin: (etiqueta) => etiqueta.startsWith('GPIO') ? etiqueta : null
+  }
+};
 
-function dibujarPlaca(conexiones) {
+function dibujarPlaca(conexiones, placa) {
   const porPin = {};
   conexiones.forEach((c) => { if (c.pin !== '-') porPin[c.pin] = c; });
 
   const ancho = 660, xPlaca = 250, anchoPlaca = 160, yPines = 132, fila = 24;
-  const alto = yPines + PINES_IZQUIERDA.length * fila + 52;
-  let svg = `<svg viewBox="0 0 ${ancho} ${alto}" role="img" aria-label="Placa ESP32 con las conexiones">`;
+  const alto = yPines + placa.izquierda.length * fila + 52;
+  let svg = `<svg viewBox="0 0 ${ancho} ${alto}" role="img" aria-label="Placa ${placa.titulo} con las conexiones">`;
 
   /* placa, módulo y USB */
-  svg += `<rect x="${xPlaca}" y="10" width="${anchoPlaca}" height="${alto - 30}" rx="10" fill="#0f2a22" stroke="#1d4a3a"/>`;
+  svg += `<rect x="${xPlaca}" y="10" width="${anchoPlaca}" height="${alto - 30}" rx="10" fill="${placa.color}" stroke="${placa.borde}"/>`;
   svg += `<rect x="${xPlaca + 22}" y="24" width="${anchoPlaca - 44}" height="88" rx="4" fill="#1b2533" stroke="#3a4a5e"/>`;
-  svg += `<text x="${xPlaca + anchoPlaca / 2}" y="64" text-anchor="middle" fill="#c9d4e2" font-size="14" font-weight="700">ESP32</text>`;
-  svg += `<text x="${xPlaca + anchoPlaca / 2}" y="84" text-anchor="middle" fill="#6b7c92" font-size="10">WROOM-32</text>`;
+  svg += `<text x="${xPlaca + anchoPlaca / 2}" y="64" text-anchor="middle" fill="#c9d4e2" font-size="14" font-weight="700">${placa.titulo}</text>`;
+  svg += `<text x="${xPlaca + anchoPlaca / 2}" y="84" text-anchor="middle" fill="#6b7c92" font-size="10">${placa.subtitulo}</text>`;
   svg += `<rect x="${xPlaca + anchoPlaca / 2 - 22}" y="${alto - 36}" width="44" height="22" rx="3" fill="#8a96a6"/>`;
   svg += `<text x="${xPlaca + anchoPlaca / 2}" y="${alto - 21}" text-anchor="middle" fill="#1b2533" font-size="9" font-weight="700">USB</text>`;
 
   const lado = (etiquetas, izquierda) => {
     etiquetas.forEach((etiqueta, i) => {
       const y = yPines + i * fila;
-      const gpio = gpioDe(etiqueta);
-      const c = gpio !== null ? porPin[String(gpio)] : null;
+      const pin = placa.pin(etiqueta);
+      const c = pin !== null ? porPin[pin] : null;
       const xPunto = izquierda ? xPlaca + 12 : xPlaca + anchoPlaca - 12;
       const color = c ? `var(--d-${c.tipo})` : '#3a4a5e';
 
@@ -595,20 +645,20 @@ function dibujarPlaca(conexiones) {
     });
   };
 
-  lado(PINES_IZQUIERDA, true);
-  lado(PINES_DERECHA, false);
+  lado(placa.izquierda, true);
+  lado(placa.derecha, false);
 
   return svg + '</svg>';
 }
 
-function mostrarConexiones(conexiones) {
+function mostrarConexiones(conexiones, destinoPlaca) {
   if (!conexiones.length) {
     $('placa').innerHTML = vacio('Las conexiones aparecen cuando el programa compila sin errores.');
     $('tabla-conexiones').innerHTML = '';
     return;
   }
 
-  $('placa').innerHTML = dibujarPlaca(conexiones);
+  $('placa').innerHTML = dibujarPlaca(conexiones, DIBUJO_PLACA[destinoPlaca] || DIBUJO_PLACA.esp32);
 
   const filas = conexiones.map((c) => `
     <tr><td><span style="color: var(--d-${c.tipo})">●</span> ${escapar(c.dispositivo)}</td>
@@ -820,7 +870,7 @@ function mostrarIntermedio(r) {
   $('lista-optimizaciones').innerHTML = !r.optimizado
     ? ''
     : !lista.length
-      ? `<p class="ayuda">${$('optimizar').checked ? 'No había nada que optimizar.' : 'La optimización está desactivada: el .ino y la simulación usan el código sin optimizar.'}</p>`
+      ? `<p class="ayuda">${$('optimizar').checked ? 'No había nada que optimizar.' : 'La optimización está desactivada: el programa generado y la simulación usan el código sin optimizar.'}</p>`
       : `<div class="tabla-contenedor"><table><thead><tr><th>Lín</th><th>Tipo</th><th>Cambio</th></tr></thead><tbody>${
         lista.map((o) => `<tr class="clic" data-linea="${o.linea}"><td>${o.linea}</td>
           <td><span class="token control">${NOMBRES_OPTIMIZACION[o.tipo] || o.tipo}</span></td>
@@ -842,7 +892,7 @@ $('optimizar').addEventListener('change', () => {
  * SIMULADOR: PLANO DE LA CASA
  *
  * Una máquina virtual que ejecuta el código intermedio (el
- * mismo del que sale el .ino) instrucción por instrucción:
+ * mismo del que sale el programa de la placa) instrucción por instrucción:
  *
  *   pila de marcos  cada procedimiento en curso (controlar,
  *                   condicion_cuandoN, cuerpo_cuandoN) con su
@@ -1375,14 +1425,15 @@ const Simulador = (() => {
 })();
 
 
-/* ---------------- código .ino ---------------- */
+/* ---------------- código generado (.ino o .py) ---------------- */
 
 const PATRON_CPP = /(\/\/.*)|("(?:[^"\\]|\\.)*")|(#include|\b(?:void|bool|int|long|float|const|char|struct|return|if|else|true|false|template|typename|String|Servo)\b)|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_]\w*)(?=\()/g;
+const PATRON_PY = /(#.*)|((?:f?"(?:[^"\\]|\\.)*"))|(\b(?:def|class|return|if|elif|else|while|for|in|not|and|or|is|True|False|None|import|from|try|except|continue|break|pass|self|super)\b)|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_]\w*)(?=\()/g;
 
-function resaltarLineaCpp(linea) {
+function resaltarLinea(linea, patron) {
   let html = '';
   let ultimoIndice = 0;
-  for (const m of linea.matchAll(PATRON_CPP)) {
+  for (const m of linea.matchAll(patron)) {
     html += escapar(linea.slice(ultimoIndice, m.index));
     ultimoIndice = m.index + m[0].length;
     const clase = m[1] ? 'comentario' : m[2] ? 'cadena' : m[3] ? 'palabra' : m[4] ? 'numero' : 'funcion';
@@ -1391,21 +1442,26 @@ function resaltarLineaCpp(linea) {
   return html + escapar(linea.slice(ultimoIndice));
 }
 
-function mostrarIno(ino) {
-  if (!ino) {
+function mostrarCodigo(codigo, extension) {
+  if (!codigo) {
     $('ino').innerHTML = vacio('El código se genera cuando el programa pasa todas las fases.');
     return;
   }
 
-  /* Comentarios de varias líneas: se siguen línea por línea. */
+  const python = extension === 'py';
+
+  // Comentarios de varias líneas (barra-asterisco en C++, comillas triples en Python): se siguen línea por línea.
   let enComentario = false;
-  const filas = ino.replace(/\n$/, '').split('\n').map((linea, i) => {
+  const filas = codigo.replace(/\n$/, '').split('\n').map((linea, i) => {
     let html;
-    if (enComentario || linea.trimStart().startsWith('/*')) {
+    const inicio = python ? linea.trimStart().startsWith('"""') : linea.trimStart().startsWith('/*');
+    if (enComentario || inicio) {
       html = `<span class="c-comentario">${escapar(linea)}</span>`;
-      enComentario = !linea.includes('*/');
+      enComentario = python
+        ? (enComentario ? !linea.includes('"""') : (linea.match(/"""/g) || []).length === 1)
+        : !linea.includes('*/');
     } else {
-      html = resaltarLineaCpp(linea);
+      html = resaltarLinea(linea, python ? PATRON_PY : PATRON_CPP);
     }
     return `<tr><td class="n">${i + 1}</td><td>${html}</td></tr>`;
   });
@@ -1414,15 +1470,16 @@ function mostrarIno(ino) {
 }
 
 $('copiar').addEventListener('click', async () => {
-  if (!ultimo?.ino) return aviso('Todavía no hay código generado', 'error');
-  await navigator.clipboard.writeText(ultimo.ino);
+  if (!ultimo?.codigo) return aviso('Todavía no hay código generado', 'error');
+  await navigator.clipboard.writeText(ultimo.codigo);
   aviso('Código copiado');
 });
 
 function descargarIno() {
-  if (!ultimo?.ino) return aviso('Compile el programa sin errores primero', 'error');
-  descargar(nombre + '.ino', ultimo.ino);
-  aviso(`Descargado ${nombre}.ino`);
+  if (!ultimo?.codigo) return aviso('Compile el programa sin errores primero', 'error');
+  const archivo = `${nombre}.${ultimo.extension}`;
+  descargar(archivo, ultimo.codigo);
+  aviso(`Descargado ${archivo}`);
 }
 
 $('descargar').addEventListener('click', descargarIno);
@@ -1459,10 +1516,11 @@ $('pines-generar').addEventListener('click', () => {
 
   const lineas = conexiones.map((c) => {
     let valor;
-    if (c.tipo !== 'sensor') valor = +c.pin;
+    const pin = +String(c.pin).replace(/\D/g, '');   // '34', 'GPIO17' o 'CH0'
+    if (c.tipo !== 'sensor') valor = pin;
     else if (c.lectura === 'ninguna') valor = { lectura: 'ninguna' };
-    else if (c.lectura === 'analogico') valor = { pin: +c.pin, lectura: 'analogico', rango: c.rango };
-    else valor = { pin: +c.pin, lectura: 'digital', valores: c.valores };
+    else if (c.lectura === 'analogico') valor = { pin, lectura: 'analogico', rango: c.rango };
+    else valor = { pin, lectura: 'digital', valores: c.valores };
     return `  ${JSON.stringify(c.clave)}: ${JSON.stringify(valor).replace(/,(?=")/g, ', ').replace(/":/g, '": ')}`;
   });
 
@@ -1474,6 +1532,15 @@ $('pines-generar').addEventListener('click', () => {
 $('pines-vaciar').addEventListener('click', () => {
   textoPines.value = '';
   textoPines.dispatchEvent(new Event('input'));
+});
+
+$('destino').addEventListener('change', () => {
+  destino = $('destino').value;
+  localStorage.setItem('domus.destino', destino);
+  textoPines.value = localStorage.getItem(clavePines()) ?? '';
+  validarPines();
+  aplicarDestino();
+  compilar();
 });
 
 
@@ -1674,7 +1741,8 @@ $('compilar').addEventListener('click', () => compilar(true));
  */
 
 function iniciar() {
-  textoPines.value = localStorage.getItem('domus.pines') ?? '';
+  textoPines.value = localStorage.getItem(clavePines()) ?? '';
+  aplicarDestino();
   $('optimizar').checked = localStorage.getItem('domus.optimizar') !== '0';
   validarPines();
 

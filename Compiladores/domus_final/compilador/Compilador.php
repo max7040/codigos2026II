@@ -9,7 +9,8 @@
  *   4. semántico     recorre el árbol, llena la tabla de símbolos
  *   5. intermedio    árbol -> código de tres direcciones
  *   6. optimización  mejora el código intermedio
- *   7. generación    código intermedio -> Arduino (.ino) para ESP32
+ *   7. generación    código intermedio -> programa para la placa:
+ *                    ESP32 (C++, .ino) o Raspberry Pi (Python, .py)
  *
  * Las fases 1 y 2 y la 4 informan TODOS sus errores (no se
  * detienen en el primero). Si una fase tiene errores, las
@@ -30,7 +31,7 @@ require_once __DIR__ . '/3_ast/ConstructorAST.php';
 require_once __DIR__ . '/4_semantico/AnalizadorSemantico.php';
 require_once __DIR__ . '/5_intermedio/GeneradorIntermedio.php';
 require_once __DIR__ . '/6_optimizacion/Optimizador.php';
-require_once __DIR__ . '/7_generador/GeneradorArduino.php';
+require_once __DIR__ . '/7_generador/Generador.php';
 
 
 class Compilador
@@ -43,13 +44,15 @@ class Compilador
     /**
      * @param array  $pines      configuración de pines (contenido del JSON)
      * @param string $origen     nombre del archivo, para el encabezado del .ino
-     * @param bool   $optimizar  false = el .ino sale del código intermedio sin optimizar
+     * @param bool   $optimizar  false = el programa sale del código intermedio sin optimizar
+     * @param string $destino    placa de destino: 'esp32' o 'raspberry' (ver Generador::DESTINOS)
      */
     public static function Compilar(
         string $codigo,
         array $pines = [],
         string $origen = 'programa.domus',
-        bool $optimizar = true
+        bool $optimizar = true,
+        string $destino = 'esp32'
     ): array {
         $tabla = new TablaLexica();
 
@@ -67,7 +70,9 @@ class Compilador
             'intermedio' => null,    // código de tres direcciones
             'optimizado' => null,    // el mismo, optimizado
             'optimizaciones' => [],  // qué cambió el optimizador
-            'ino' => null,
+            'destino' => $destino,  // placa para la que se genera
+            'extension' => null,     // 'ino' o 'py'
+            'codigo' => null,        // el programa generado
             'conexiones' => []
         ];
 
@@ -150,11 +155,12 @@ class Compilador
         $resultado['optimizado'] = $final->ComoArreglo();
         usort($resultado['advertencias'], fn (array $a, array $b): int => $a['linea'] <=> $b['linea']);
 
-        /* 7. Generación del .ino. */
-        $generador = new GeneradorArduino($pines);
+        /* 7. Generación del programa para la placa elegida. */
+        $generador = Generador::Crear($destino, $pines);
+        $resultado['extension'] = $generador->Extension();
 
         try {
-            $resultado['ino'] = $generador->Generar($final, $semantico->getTabla(), $origen);
+            $resultado['codigo'] = $generador->Generar($final, $semantico->getTabla(), $origen);
         } catch (ErrorGeneracion $e) {
             return self::Fallo($resultado, [[
                 'tipo' => 'generacion',
