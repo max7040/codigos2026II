@@ -457,10 +457,34 @@ class AnalizadorSintactico
                         return [true, null];
                     }
 
-                    /* Una llave que no corresponde a nada: se trata como un bloque más. */
-                    $cuerpo = $tope['cuerpo'] ?? $this->EstadoExterior();
-                    $this->pila[] = ['cierra' => CLLAVE, 'retorno' => $cuerpo, 'cuerpo' => $cuerpo, 'abierto' => true];
-                    $this->Retomar($cuerpo, $token, $paso);
+                    /*
+                     * Una llave que no corresponde a ningún bloque conocido
+                     * (ejecutar { ... }): no se sabe qué hay adentro, así que se
+                     * salta el bloque entero hasta su llave de cierre. Así no
+                     * aparecen errores en cascada por su contenido.
+                     */
+                    $profundidad = 1;
+
+                    while ($profundidad > 0) {
+                        $token = $this->tokenizador->getToken();
+
+                        if ($token->token === FIN) {
+                            return [false, null];
+                        }
+                        if ($token->token === ERROR) {
+                            $this->RegistrarError('lexico', $token, $this->DescribirErrorLexico($token));
+                            if (!$this->PuedeSeguir()) {
+                                return [false, null];
+                            }
+                        }
+                        $profundidad += match ($token->token) {
+                            ALLAVE => 1,
+                            CLLAVE => -1,
+                            default => 0
+                        };
+                    }
+
+                    $this->Retomar($tope['cuerpo'] ?? $this->EstadoExterior(), $token, $paso);
                     return [true, null];
 
                 case CLLAVE:
@@ -495,8 +519,13 @@ class AnalizadorSintactico
         $siguiente = $this->transiciones[$estado][PCOMA] ?? null;
 
         if ($anterior === null || $token->token === FIN || $token->linea <= $anterior->linea
-            || $siguiente === null || $siguiente === RETORNO
+            || $siguiente === null || $siguiente === RETORNO || $siguiente === $estado
         ) {
+            return false;
+        }
+
+        /* Solo si con el ';' el token siguiente sí es válido (si no, insertarlo no arregla nada). */
+        if (!isset($this->transiciones[$siguiente][$this->ClasificarToken($token, $siguiente)])) {
             return false;
         }
 
@@ -513,6 +542,8 @@ class AnalizadorSintactico
             $token->linea,
             $token->lexema ?? self::NombreToken($token->token)
         );
+        $error['detalle'] = "recuperacion a nivel de frase: se inserta ';' y se sigue en el estado "
+            . $this->transiciones[$estado][PCOMA];
         $this->error ??= $error;
         $this->errores[] = $error;
 
@@ -551,7 +582,7 @@ class AnalizadorSintactico
     {
         return $token->lexema === '.'
             ? "DOMUS no usa rutas con punto; indique la ubicacion con 'en' (por ejemplo: encender principal en A101;)."
-            : 'El analizador lexico encontro un lexema no valido.';
+            : 'Revise que no haya caracteres extranos (solo letras, numeros, comillas y { } ( ) ; = < > !).';
     }
 
 
@@ -796,6 +827,14 @@ class AnalizadorSintactico
             ? 'ninguno'
             : implode(', ', $esperados);
 
+        /* Lo que encontró, como lo escribió el usuario. */
+        $encontrado = $token->token === FIN ? 'el final del archivo' : "'{$token->lexema}'";
+        $mensaje = $tipo === 'lexico'
+            ? sprintf('Error lexico en linea %d, columna %d: %s no es valido en DOMUS. %s',
+                $token->linea, $token->columna, $encontrado, $descripcion)
+            : sprintf('Error sintactico en linea %d, columna %d: se encontro %s. %s',
+                $token->linea, $token->columna, $encontrado, $descripcion);
+
         return [
             'tipo' => $tipo,
             'linea' => $token->linea,
@@ -806,17 +845,15 @@ class AnalizadorSintactico
             'lexema' => $token->lexema,
             'esperados' => $esperados,
             'descripcion' => $descripcion,
-            'mensaje' => sprintf(
-                'Error %s en linea %d, columna %d: recibido %s (%s) '
-                . 'en el estado %d; se esperaba: %s. %s',
-                $tipo,
-                $token->linea,
-                $token->columna,
+            'mensaje' => rtrim($mensaje),
+
+            /* Lo técnico (estado del autómata y tokens válidos), aparte. */
+            'detalle' => sprintf(
+                'estado %d del automata, token %s (%s); tokens validos: %s',
+                $this->estadoActual,
                 $nombre,
                 $lexema,
-                $this->estadoActual,
-                $listaEsperados,
-                $descripcion
+                $listaEsperados
             )
         ];
     }
@@ -976,25 +1013,25 @@ class AnalizadorSintactico
             6 => 'Despues del nombre del piso debe aparecer la llave de apertura {.',
             7 => 'El piso solo admite espacios (por ejemplo: salon A201 { }) '
                 . 'o la llave de cierre }.' . $pista,
-            8 => 'Despues del tipo de espacio debe aparecer su nombre (ID o NUM) o {.',
+            8 => 'Despues del tipo de espacio debe aparecer su nombre o la llave {.',
             9 => 'Despues del nombre del espacio debe aparecer la llave de apertura {.',
             10 => 'El espacio solo admite dispositivos (luz, ventilador, camara, '
                 . 'puerta, sensor) o la llave de cierre }.' . $pista,
-            11, 13 => 'Despues del tipo de dispositivo debe aparecer su nombre (ID).',
+            11, 13 => 'Despues del tipo de dispositivo debe aparecer su nombre.',
             12 => 'La declaracion del dispositivo debe terminar con punto y coma.',
-            14 => 'Despues del nombre del sensor debe aparecer ; o = valor ;.',
+            14 => 'Despues del nombre del sensor debe aparecer ; o = valor;.',
             15 => 'El valor del sensor debe ser un identificador, un numero o una cadena.',
             16 => "Despues de 'controlar' debe aparecer la llave de apertura {.",
             17, 18 => 'Se esperaba una instruccion (accion, velocidad, si, cuando o '
                 . 'asignacion a un sensor) o la llave de cierre }.',
-            19 => 'Despues de la accion debe aparecer el objetivo: un nombre (ID o NUM) '
+            19 => 'Despues de la accion debe aparecer el objetivo: un nombre '
                 . 'o todo, luces, ventiladores, camaras, puertas, sensores.',
-            20 => 'Despues del objetivo se esperaba en o punto y coma.',
-            22 => 'Despues del objetivo colectivo se esperaba en o punto y coma.',
+            20 => 'Despues del objetivo se esperaba \'en\' o punto y coma.',
+            22 => 'Despues del objetivo colectivo se esperaba \'en\' o punto y coma.',
             24 => 'Despues del espacio se esperaba punto y coma.',
-            23, 29 => "Despues de 'en' debe aparecer el nombre del espacio (ID o NUM).",
-            26 => 'Despues de velocidad debe aparecer el ventilador (ID o NUM).',
-            27 => 'Despues del ventilador se esperaba en o =.',
+            23, 29 => "Despues de 'en' debe aparecer el nombre del espacio.",
+            26 => 'Despues de velocidad debe aparecer el nombre del ventilador.',
+            27 => 'Despues del ventilador se esperaba \'en\' o =.',
             30 => 'Despues del espacio se esperaba =.',
             32 => 'El valor asignado debe ser un identificador, un numero o una cadena.',
             33 => 'La sentencia debe terminar con punto y coma.',
@@ -1003,11 +1040,11 @@ class AnalizadorSintactico
             37, 38 => 'Se esperaba un operador de comparacion (>, <, >=, <=, ==, !=).'
                 . $sugerencia,
             40 => 'Despues del operador debe aparecer un operando (sensor, numero o cadena).',
-            41, 43 => 'Despues de la comparacion se esperaba y, o, ) o la llave { del bloque.',
+            41, 43 => 'Despues de la comparacion se esperaba \'y\', \'o\', ) o la llave { del bloque.',
             44 => "Despues de 'sino' debe aparecer la llave { o un nuevo 'si'.",
             45 => 'No se permite codigo adicional despues de cerrar el edificio; '
                 . 'solo puede seguir otro edificio.',
-            default => 'El token recibido no tiene una transicion valida.'
+            default => 'Esta palabra o simbolo no corresponde en este lugar.'
         };
     }
 

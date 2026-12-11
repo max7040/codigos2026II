@@ -142,7 +142,13 @@ function MostrarError(array $error, string $archivo, string $codigo, string $cla
         }
     }
 
-    echo $error['mensaje'], "\n\n";
+    echo $error['mensaje'], "\n";
+
+    /* Lo técnico (estado del autómata), como las notas de gcc. */
+    if (!empty($error['detalle'])) {
+        echo "  nota: {$error['detalle']}\n";
+    }
+    echo "\n";
 }
 
 

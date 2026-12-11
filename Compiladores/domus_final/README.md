@@ -106,8 +106,12 @@ todos, no solo el primero, y al final las advertencias:
 casa.domus:7:5: error sintactico
     7 |     ejecutar {
       |     ^
-Error sintactico en linea 7, columna 5: recibido ID ('ejecutar') en el estado 3; se esperaba: PISO, CONTROLAR, PCOMA, CLLAVE. 'ejecutar' no es una palabra reservada de DOMUS; el bloque de instrucciones se llama 'controlar'
+Error sintactico en linea 7, columna 5: se encontro 'ejecutar'. 'ejecutar' no es una palabra reservada de DOMUS; el bloque de instrucciones se llama 'controlar'
+  nota: estado 3 del automata, token ID ('ejecutar'); tokens validos: PISO, CONTROLAR, PCOMA, CLLAVE
 ```
+
+El mensaje explica el error en palabras; la `nota` muestra lo técnico: en qué
+estado estaba el autómata y qué tokens hubiera aceptado.
 
 Códigos de salida: `0` compiló, `1` el programa tiene errores, `2` problema con
 los argumentos o el archivo.

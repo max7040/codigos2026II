@@ -101,7 +101,8 @@ class Compilador
                 'tipo' => $e['tipo'],
                 'linea' => $e['linea'],
                 'columna' => $e['columna'],
-                'mensaje' => $e['mensaje']
+                'mensaje' => $e['mensaje'],
+                'detalle' => $e['detalle'] ?? null
             ], $parser->getErrores());
 
             return self::Fallo($resultado, $errores);

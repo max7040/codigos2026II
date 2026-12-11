@@ -1121,8 +1121,27 @@ $casosRecuperacion = [
     'final inesperado' => [
         'edificio A { controlar { encender x; ',
         ['1:sintactico']
+    ],
+    "error despues de '}' (no repite el error)" => [
+        "edificio A {\n  piso 1 { }\n  algo\n}",
+        ['3:sintactico']
+    ],
+    'bloque desconocido: se salta entero' => [
+        "edificio A {\n  piso 1 { }\n  ejecutar {\n    encender x;\n    apagar y;\n  }\n  controlar { encender ; }\n}",
+        ['3:sintactico', '7:sintactico']
     ]
 ];
+
+/* Mensajes en lenguaje normal; lo técnico (estado del autómata) va en 'detalle'. */
+$parser = new AnalizadorSintactico(new Tokenizador("edificio A {\n  controlar {\n    si t = 3 { }\n  }\n}", new TablaLexica()), false);
+$parser->Analizar();
+$error = $parser->getErrores()[0] ?? [];
+Probar(
+    str_contains($error['mensaje'] ?? '', "se encontro '='") && str_contains($error['mensaje'], "Quiso decir '=='")
+    && !str_contains($error['mensaje'], 'estado') && str_contains($error['detalle'] ?? '', 'estado 38'),
+    'recuperacion: mensaje claro con la nota tecnica aparte',
+    json_encode($error, JSON_UNESCAPED_UNICODE)
+);
 
 foreach ($casosRecuperacion as $nombre => [$codigo, $esperados]) {
     $errores = ErroresSintacticos($codigo);

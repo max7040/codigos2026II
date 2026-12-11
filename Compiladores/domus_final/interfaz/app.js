@@ -412,7 +412,7 @@ function mostrarResultado(r) {
     const lugar = p.linea ? (p.columna ? `Lín ${p.linea}, Col ${p.columna}` : `Lín ${p.linea}`) : '';
     return `<div class="problema ${clase}" data-linea="${p.linea || 0}" data-columna="${p.columna || 1}">
       <span class="icono">${clase === 'advertencia' ? '!' : '✕'}</span><span class="fase-chip">${NOMBRES_FASE[fase] || fase}</span>
-      <span class="texto">${escapar(p.mensaje)}</span><span class="lugar">${lugar}</span></div>`;
+      <span class="texto">${escapar(p.mensaje)}${p.detalle ? `<small class="detalle">nota: ${escapar(p.detalle)}</small>` : ''}</span><span class="lugar">${lugar}</span></div>`;
   };
 
   $('problemas').innerHTML = (r.aceptado ? [] : errores).map((e) => filaProblema(e, 'error', e.tipo || r.fase)).join('')
@@ -516,7 +516,7 @@ function mostrarResumen(r) {
         <div><h2>${TITULOS_ERROR[r.fase] || 'Error'}</h2><p>El compilador se detuvo en esta fase${lugar}.</p></div>
         ${r.error.linea ? '<div class="botones-chicos"><button class="chico" data-ir-error>Ir al primero</button></div>' : ''}
       </div>
-      ${errores.map((e) => `<pre class="mensaje-error clic" data-linea="${e.linea}">${escapar(e.mensaje)}</pre>`).join('')}
+      ${errores.map((e) => `<pre class="mensaje-error clic" data-linea="${e.linea}">${escapar(e.mensaje)}${e.detalle ? `<small class="detalle">nota: ${escapar(e.detalle)}</small>` : ''}</pre>`).join('')}
       ${r.fase === 'generacion' || r.fase === 'pines' ? '<p class="ayuda">Revise la pestaña <b>Pines</b> si el error es de un pin.</p>' : ''}`;
   }
 
