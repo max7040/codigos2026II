@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DOMUS · Compilador para ESP32</title>
+  <link rel="stylesheet" href="estilo.css?v=9">
+</head>
+<body>
+
+<!-- ============ barra superior ============ -->
+<header class="barra">
+  <div class="marca">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></svg>
+    </div>
+    <div>
+      <h1>DOMUS</h1>
+      <p>Compilador de domótica para ESP32</p>
+    </div>
+  </div>
+
+  <div class="herramientas">
+    <div class="grupo">
+      <button class="boton" id="nuevo" title="Programa nuevo">
+        <svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9 15h6"/></svg>
+        <span>Nuevo</span>
+      </button>
+      <button class="boton" id="abrir" title="Abrir un archivo .domus (Ctrl + O)">
+        <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H3z"/><path d="M3 10h18l-2 9H5z"/></svg>
+        <span>Abrir</span>
+      </button>
+      <button class="boton" id="guardar" title="Guardar el archivo .domus (Ctrl + S)">
+        <svg viewBox="0 0 24 24"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/></svg>
+        <span>Guardar</span>
+      </button>
+      <input id="archivo" type="file" accept=".domus,.txt" hidden>
+    </div>
+    <div class="grupo">
+      <button class="boton" id="referencia" title="Referencia del lenguaje (F1)">
+        <svg viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20v3H6.5"/></svg>
+        <span>Referencia</span>
+      </button>
+      <button class="boton principal" id="compilar" title="Compilar (Ctrl + Enter)">
+        <svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>
+        <span>Compilar</span>
+      </button>
+      <button class="boton exito" id="descargar" title="Descargar el programa para el ESP32" disabled>
+        <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+        <span>Descargar .ino</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- ============ fases del compilador ============ -->
+<nav class="fases" aria-label="Fases del compilador">
+  <div class="fase" data-fase="lexico"><span class="punto">1</span><div><b>Léxico</b><small data-dato>—</small></div></div>
+  <div class="fase" data-fase="sintactico"><span class="punto">2</span><div><b>Sintáctico</b><small data-dato>—</small></div></div>
+  <div class="fase" data-fase="ast"><span class="punto">3</span><div><b>AST</b><small data-dato>—</small></div></div>
+  <div class="fase" data-fase="semantico"><span class="punto">4</span><div><b>Semántico</b><small data-dato>—</small></div></div>
+  <div class="fase" data-fase="intermedio"><span class="punto">5</span><div><b>Intermedio</b><small data-dato>—</small></div></div>
+  <div class="fase" data-fase="optimizacion"><span class="punto">6</span><div><b>Optimización</b><small data-dato>—</small></div></div>
+  <div class="fase" data-fase="generacion"><span class="punto">7</span><div><b>Código .ino</b><small data-dato>—</small></div></div>
+</nav>
+
+<main class="contenido">
+
+  <!-- ============ editor ============ -->
+  <section class="tarjeta editor-tarjeta" id="tarjeta-editor">
+    <div class="tarjeta-cabecera">
+      <div class="archivo">
+        <svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>
+        <input id="nombre" value="programa" spellcheck="false" aria-label="Nombre del programa"><span class="extension">.domus</span>
+        <span class="modificado" id="modificado" title="Cambios sin guardar" hidden></span>
+      </div>
+      <label class="interruptor" title="Compilar automáticamente mientras escribe">
+        <input type="checkbox" id="auto" checked><span class="pista"></span> Compilar al escribir
+      </label>
+    </div>
+
+    <div class="editor">
+      <div class="numeros" id="numeros" aria-hidden="true"></div>
+      <div class="area">
+        <pre class="resaltado" id="resaltado" aria-hidden="true"></pre>
+        <textarea id="codigo" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"
+                  aria-label="Código DOMUS"></textarea>
+      </div>
+      <div class="soltar" id="soltar">Suelte el archivo .domus para abrirlo</div>
+    </div>
+
+    <div class="problemas" id="problemas"></div>
+
+    <footer class="estado">
+      <span id="posicion">Lín 1, Col 1</span>
+      <span id="lineas">0 líneas</span>
+      <span>DOMUS → C++ (Arduino)</span>
+      <span class="resultado" id="estado-resultado"></span>
+    </footer>
+  </section>
+
+  <!-- ============ resultados ============ -->
+  <section class="tarjeta resultados">
+    <div class="pestanas" role="tablist">
+      <button role="tab" data-pestana="resumen" class="activa">Resumen</button>
+      <button role="tab" data-pestana="simulacion" class="destacada">Simulación</button>
+      <button role="tab" data-pestana="conexiones">Conexiones</button>
+      <button role="tab" data-pestana="tokens">Tokens</button>
+      <button role="tab" data-pestana="sintactico">Sintáctico</button>
+      <button role="tab" data-pestana="ast">AST</button>
+      <button role="tab" data-pestana="simbolos">Símbolos</button>
+      <button role="tab" data-pestana="intermedio">Intermedio</button>
+      <button role="tab" data-pestana="ino">Código .ino</button>
+      <button role="tab" data-pestana="pines">Pines</button>
+    </div>
+
+    <div class="pagina activa" id="pagina-resumen"></div>
+
+    <div class="pagina" id="pagina-conexiones">
+      <p class="ayuda">Qué conectar en cada pin del ESP32 (DevKit de 30 pines). Los pines salen de la pestaña <b>Pines</b> o se asignan solos.</p>
+      <div id="placa" class="placa"></div>
+      <div id="tabla-conexiones"></div>
+    </div>
+
+    <div class="pagina" id="pagina-tokens">
+      <div class="filtro">
+        <p class="ayuda">Salida del análisis léxico. Clic en una fila para ir al código.</p>
+        <input id="filtro-tokens" type="search" placeholder="Filtrar…" aria-label="Filtrar tokens">
+      </div>
+      <div class="tabla-contenedor"><table id="tabla-tokens"></table></div>
+    </div>
+
+    <div class="pagina" id="pagina-sintactico">
+      <p class="ayuda">Recorrido de la tabla de transiciones: <b>estado + token → estado siguiente</b>, con la pila de retorno de los bloques.</p>
+      <div class="tabla-contenedor"><table id="tabla-sintactico"></table></div>
+    </div>
+
+    <div class="pagina" id="pagina-ast">
+      <div class="filtro">
+        <p class="ayuda">Árbol de sintaxis abstracta. Clic en un nodo para ir a su línea.</p>
+        <div class="botones-chicos">
+          <button class="chico" id="expandir">Expandir</button>
+          <button class="chico" id="contraer">Contraer</button>
+        </div>
+      </div>
+      <div id="arbol" class="arbol"></div>
+    </div>
+
+    <div class="pagina" id="pagina-simulacion">
+      <div class="sim-barra">
+        <div class="botones-chicos">
+          <button class="chico sim-boton" id="sim-ejecutar" title="Ejecuta el programa animado">▶ Ejecutar</button>
+          <button class="chico sim-boton" id="sim-paso" title="Ejecuta una instrucción del código intermedio">⏭ Paso</button>
+          <button class="chico sim-boton" id="sim-reiniciar" title="Vuelve al estado inicial">↺ Reiniciar</button>
+        </div>
+        <label class="sim-velocidad">Velocidad <input type="range" id="sim-ritmo" min="0" max="4" value="2"></label>
+        <span class="sim-estado" id="sim-estado">detenido</span>
+      </div>
+      <div class="sim-actual" id="sim-actual"></div>
+      <div id="plano" class="plano"></div>
+      <div class="sim-inferior">
+        <div class="sim-panel">
+          <h4>Monitor serie</h4>
+          <div class="sim-log" id="sim-log"></div>
+        </div>
+        <div class="sim-panel">
+          <h4>Temporales y eventos</h4>
+          <div class="sim-memoria" id="sim-memoria"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pagina" id="pagina-simbolos">
+      <div class="filtro">
+        <p class="ayuda">Tabla de símbolos que llena el análisis semántico: cada nombre declarado, dónde está, su tipo y cuántas veces se usa.</p>
+        <input id="filtro-simbolos" type="search" placeholder="Filtrar…" aria-label="Filtrar símbolos">
+      </div>
+      <div class="tabla-contenedor"><table id="tabla-simbolos"></table></div>
+    </div>
+
+    <div class="pagina" id="pagina-intermedio">
+      <div class="filtro">
+        <p class="ayuda">Código de tres direcciones generado desde el AST, antes y después de optimizarlo. Clic en una instrucción para ir a su línea.</p>
+        <label class="interruptor" title="Si se desactiva, el .ino y la simulación usan el código sin optimizar">
+          <input type="checkbox" id="optimizar" checked><span class="pista"></span> Optimizar
+        </label>
+      </div>
+      <div class="intermedio-columnas">
+        <div><h4 id="titulo-intermedio">Sin optimizar</h4><div class="codigo-ir" id="ir-original"></div></div>
+        <div><h4 id="titulo-optimizado">Optimizado</h4><div class="codigo-ir" id="ir-optimizado"></div></div>
+      </div>
+      <h4>Optimizaciones aplicadas</h4>
+      <div id="lista-optimizaciones"></div>
+    </div>
+
+    <div class="pagina" id="pagina-ino">
+      <div class="filtro">
+        <p class="ayuda">En el Arduino IDE el archivo debe ir en una carpeta con su mismo nombre.</p>
+        <div class="botones-chicos">
+          <button class="chico" id="copiar">Copiar</button>
+          <button class="chico" id="descargar-2">Descargar</button>
+        </div>
+      </div>
+      <div class="codigo-ino" id="ino"></div>
+    </div>
+
+    <div class="pagina" id="pagina-pines">
+      <div class="filtro">
+        <p class="ayuda">Pin de cada dispositivo, en JSON. Los que falten se asignan solos.</p>
+        <div class="botones-chicos">
+          <button class="chico" id="pines-generar" title="Escribe la asignación actual para poder editarla">Generar desde el programa</button>
+          <button class="chico" id="pines-vaciar">Vaciar</button>
+        </div>
+      </div>
+      <div class="pines-editor">
+        <textarea id="pines" spellcheck="false" aria-label="Configuración de pines (JSON)"
+                  placeholder='{&#10;  "sala.principal": 5,&#10;  "sala.temperatura": { "pin": 34, "rango": [0, 50] }&#10;}'></textarea>
+        <span class="validez" id="validez"></span>
+      </div>
+      <div class="leyenda">
+        <div><code>"espacio.nombre": 5</code> pin de una salida (o <code>"nombre"</code>, o <code>"edificio.espacio.nombre"</code>)</div>
+        <div><code>"lectura"</code> de un sensor: <code>"analogico"</code>, <code>"digital"</code> o <code>"ninguna"</code></div>
+        <div><code>"rango": [0, 50]</code> valores de un sensor analógico (0..4095 se escala a ese rango)</div>
+        <div><code>"valores": ["ninguno", "detectado"]</code> texto de un sensor digital en LOW y en HIGH</div>
+        <div>Salidas: 2, 4, 5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33 · Analógicos: 34, 35, 36, 39 · Digitales: 13–17</div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ============ referencia del lenguaje ============ -->
+<dialog id="dialogo-referencia" class="dialogo">
+  <div class="dialogo-cabecera">
+    <h2>Referencia del lenguaje DOMUS</h2>
+    <button class="cerrar" id="cerrar-referencia" aria-label="Cerrar">✕</button>
+  </div>
+  <div class="dialogo-cuerpo" id="contenido-referencia"></div>
+</dialog>
+
+<div class="avisos" id="avisos" aria-live="polite"></div>
+
+<script src="app.js?v=9"></script>
+</body>
+</html>
