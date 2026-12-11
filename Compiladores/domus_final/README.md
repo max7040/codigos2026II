@@ -72,7 +72,8 @@ domus_final/
 │   └── api.php            recibe el código y llama a compilador/Compilador.php
 │
 ├── docs/
-│   └── DOCUMENTACION.md   explicación técnica de cada fase
+│   ├── DOCUMENTACION.md   explicación técnica de cada fase
+│   └── PRUEBA_ESP32.md    cómo probarlo en una placa ESP32 real
 │
 ├── tests/
 │   ├── run_tests.php      todas las pruebas
@@ -219,6 +220,9 @@ y cada instrucción lleva como comentario la instrucción intermedia de la que s
 | puerta | servo (biblioteca ESP32Servo): 90° abierta, 0° cerrada |
 | sensor numérico | entrada analógica (potenciómetro), escalada a su rango |
 | sensor de texto | entrada digital (botón a 3V3); `valores` = [bajo, alto] |
+
+Para probarlo en una placa real (materiales, circuito, Arduino IDE y la salida
+esperada) vea [docs/PRUEBA_ESP32.md](docs/PRUEBA_ESP32.md).
 
 ## Pines
 
