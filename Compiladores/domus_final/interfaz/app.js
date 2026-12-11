@@ -19,35 +19,50 @@ const resaltado = $('resaltado');
 const numeros = $('numeros');
 const textoPines = $('pines');
 
-/* Placa de destino: cambia el programa generado, la placa dibujada y los pines. */
-const PLACAS = {
-  esp32: {
-    nombre: 'el ESP32', extension: 'ino', lenguaje: 'C++ (Arduino)', lineas: 'líneas de C++',
-    ayudaCodigo: 'En el Arduino IDE el archivo debe ir en una carpeta con su mismo nombre.',
-    ayudaConexiones: 'Qué conectar en cada pin del ESP32 (DevKit de 30 pines). Los pines salen de la pestaña <b>Pines</b> o se asignan solos.',
-    leyenda: 'Salidas: 2, 4, 5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33 · Analógicos: 34, 35, 36, 39 · Digitales: 13–17'
+/*
+ * Placas: salen de los perfiles placas/*.json (api.php?placas).
+ * El perfil dice qué lenguaje se genera, para qué sirve cada pin
+ * y cómo se dibuja la placa.
+ */
+const LENGUAJES = {
+  arduino: {
+    lenguaje: 'C++ (Arduino)', lineas: 'líneas de C++',
+    ayudaCodigo: 'En el Arduino IDE el archivo debe ir en una carpeta con su mismo nombre.'
   },
-  raspberry: {
-    nombre: 'la Raspberry Pi', extension: 'py', lenguaje: 'Python (Raspberry Pi)', lineas: 'líneas de Python',
-    ayudaCodigo: 'En la Raspberry Pi se ejecuta con <code>python3 archivo.py</code> (gpiozero viene con Raspberry Pi OS).',
-    ayudaConexiones: 'Qué conectar en cada GPIO de la Raspberry Pi (numeración BCM, conector de 40 pines). Los sensores numéricos van a un canal (CH) del conversor MCP3008.',
-    leyenda: 'Salidas: GPIO 17, 27, 22, 5, 6, 13, 19, 26, 12, 16, 20, 21 · Digitales: GPIO 23, 24, 25, 4, 18 · Sensores numéricos: canal 0–7 del MCP3008 · GPIO 8–11 reservados (SPI)'
+  python: {
+    lenguaje: 'Python', lineas: 'líneas de Python',
+    ayudaCodigo: 'En la placa se ejecuta con <code>python3 archivo.py</code> (gpiozero viene con Raspberry Pi OS).'
   }
 };
 
-let destino = PLACAS[localStorage.getItem('domus.destino')] ? localStorage.getItem('domus.destino') : 'esp32';
+/* Mientras no responde el servidor: solo la placa por defecto. */
+let placas = { esp32: { id: 'esp32', nombre: 'ESP32', corto: 'ESP32', generador: 'arduino', extension: 'ino', descripcion: '', leyenda: '', dibujo: null } };
+
+let placa = localStorage.getItem('domus.placa') || localStorage.getItem('domus.destino') || 'esp32';
 
 /* Cada placa guarda su propia configuración de pines. */
-const clavePines = () => destino === 'esp32' ? 'domus.pines' : `domus.pines.${destino}`;
+const clavePines = () => placa === 'esp32' ? 'domus.pines' : `domus.pines.${placa}`;
 
-function aplicarDestino() {
-  const placa = PLACAS[destino];
-  $('destino').value = destino;
-  document.querySelectorAll('[data-texto-codigo]').forEach((e) => { e.textContent = `${e.dataset.textoCodigo} .${placa.extension}`; });
-  $('lenguaje-salida').textContent = `DOMUS → ${placa.lenguaje}`;
-  $('ayuda-codigo').innerHTML = placa.ayudaCodigo;
-  $('ayuda-conexiones').innerHTML = placa.ayudaConexiones;
-  $('leyenda-pines').textContent = placa.leyenda;
+async function cargarPlacas() {
+  try {
+    const lista = await (await fetch('api.php?placas')).json();
+    if (Array.isArray(lista) && lista.length) placas = Object.fromEntries(lista.map((p) => [p.id, p]));
+  } catch { /* sin servidor: queda la placa por defecto */ }
+
+  if (!placas[placa]) placa = Object.keys(placas)[0];
+  $('destino').innerHTML = Object.values(placas).map((p) =>
+    `<option value="${escapar(p.id)}">${escapar(p.corto)} · ${p.generador === 'python' ? 'Python' : 'C++'}</option>`).join('');
+}
+
+function aplicarPlaca() {
+  const p = placas[placa];
+  const lenguaje = LENGUAJES[p.generador] || LENGUAJES.arduino;
+  $('destino').value = placa;
+  document.querySelectorAll('[data-texto-codigo]').forEach((e) => { e.textContent = `${e.dataset.textoCodigo} .${p.extension}`; });
+  $('lenguaje-salida').textContent = `DOMUS → ${lenguaje.lenguaje} · ${p.corto}`;
+  $('ayuda-codigo').innerHTML = lenguaje.ayudaCodigo;
+  $('ayuda-conexiones').innerHTML = p.descripcion || 'Qué conectar en cada pin de la placa.';
+  $('leyenda-pines').textContent = p.leyenda;
 }
 
 const ALTO_LINEA = 21;
@@ -355,7 +370,7 @@ async function compilar(manual = false) {
     const respuesta = await fetch('api.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ codigo: editor.value, pines: textoPines.value, nombre, optimizar: $('optimizar').checked, destino })
+      body: JSON.stringify({ codigo: editor.value, pines: textoPines.value, nombre, optimizar: $('optimizar').checked, placa })
     });
     resultado = await respuesta.json();
     if (typeof resultado.error === 'string') throw new Error(resultado.error);
@@ -410,8 +425,8 @@ function contarNodos(nodo) {
 function mostrarResultado(r) {
   actualizarEditor();
 
-  /* Pasos: en verde los superados, en rojo el que falló. */
-  const fallo = r.fase === 'pines' ? 'generacion' : r.fase === 'lexico' ? 'sintactico' : r.fase;
+  /* Pasos: en verde los superados, en rojo el que falló (un error léxico, en Léxico). */
+  const fallo = r.fase === 'pines' ? 'generacion' : r.fase;
   const indiceFallo = r.aceptado ? ORDEN_FASES.length : ORDEN_FASES.indexOf(fallo);
   const errores = r.errores?.length ? r.errores : (r.error ? [r.error] : []);
   const advertencias = r.advertencias || [];
@@ -461,7 +476,8 @@ function mostrarResultado(r) {
   $('descargar').disabled = !r.codigo;
 
   mostrarResumen(r);
-  mostrarConexiones(r.conexiones || [], r.destino);
+  mostrarConexiones(r.conexiones || [], placas[r.placa]);
+  mostrarWokwi(r.wokwi);
   mostrarTokens(r.tokens || []);
   mostrarSeguimiento(r.seguimiento || []);
   mostrarArbol(r.ast);
@@ -514,11 +530,12 @@ function mostrarResumen(r) {
     html = vacio('Escriba un programa DOMUS o abra un archivo .domus.<br>Pulse <b>Referencia</b> (F1) para ver la sintaxis.');
   } else if (r.aceptado) {
     const eventos = (r.codigo.match(/^(void cuando\d+\(\) \{|cuando\d+ = Evento\()/gm) || []).length;
-    const placa = PLACAS[r.destino] || PLACAS.esp32;
+    const datosPlaca = placas[r.placa] || placas.esp32;
+    const lenguaje = LENGUAJES[datosPlaca?.generador] || LENGUAJES.arduino;
     html = `
       <div class="heroe ok">
         <div class="circulo">✓</div>
-        <div><h2>Listo para ${placa.nombre}</h2><p>El programa pasó las 7 fases del compilador${
+        <div><h2>Listo para ${escapar(datosPlaca?.corto || 'la placa')}</h2><p>El programa pasó las 7 fases del compilador${
           r.advertencias?.length ? `, con ${plural(r.advertencias.length, 'advertencia', 'advertencias')}` : ''}.</p></div>
         <div class="botones-chicos">
           <button class="chico" data-ir="simulacion">Simular</button>
@@ -531,7 +548,7 @@ function mostrarResumen(r) {
         <div class="metrica"><b>${r.simbolos.length}</b><span>símbolos</span></div>
         <div class="metrica"><b>${r.intermedio.cantidad} → ${r.optimizado.cantidad}</b><span>instrucciones (optimizadas)</span></div>
         <div class="metrica"><b>${eventos}</b><span>eventos (cuando)</span></div>
-        <div class="metrica"><b>${r.codigo.split('\n').length}</b><span>${placa.lineas}</span></div>
+        <div class="metrica"><b>${r.codigo.split('\n').length}</b><span>${lenguaje.lineas}</span></div>
       </div>
       ${r.advertencias?.length ? `<h3>Advertencias</h3><ul class="lista-avisos">${r.advertencias.map((a) =>
         `<li data-linea="${a.linea}"><span class="lugar">línea ${a.linea}</span> ${escapar(a.mensaje)}</li>`).join('')}</ul>` : ''}
@@ -577,61 +594,37 @@ $('pagina-resumen').addEventListener('click', (e) => {
 /* ---------------- conexiones (placa) ---------------- */
 
 /*
- * Cada placa: sus pines de arriba hacia abajo y qué pin del
- * programa corresponde a cada etiqueta (null = alimentación).
+ * El dibujo sale del perfil de la placa: sus pines de arriba hacia
+ * abajo, a cada lado; ["D34", 34] es un pin con su número y "GND"
+ * uno de alimentación.
  */
-const GPIO_ESPECIAL = { VP: 36, VN: 39, TX0: 1, RX0: 3, TX2: 17, RX2: 16 };
-
-const DIBUJO_PLACA = {
-  /* ESP32 DevKit de 30 pines, de arriba (antena) hacia abajo (USB). */
-  esp32: {
-    titulo: 'ESP32', subtitulo: 'WROOM-32', color: '#0f2a22', borde: '#1d4a3a',
-    izquierda: ['EN', 'VP', 'VN', 'D34', 'D35', 'D32', 'D33', 'D25', 'D26', 'D27', 'D14', 'D12', 'D13', 'GND', 'VIN'],
-    derecha: ['D23', 'D22', 'TX0', 'RX0', 'D21', 'D19', 'D18', 'D5', 'TX2', 'RX2', 'D4', 'D2', 'D15', 'GND', '3V3'],
-    pin: (etiqueta) => {
-      if (etiqueta in GPIO_ESPECIAL) return String(GPIO_ESPECIAL[etiqueta]);
-      const m = etiqueta.match(/^D(\d+)$/);
-      return m ? m[1] : null;
-    }
-  },
-  /* Raspberry Pi: conector de 40 pines; izquierda = pines impares, derecha = pares. */
-  raspberry: {
-    titulo: 'Raspberry Pi', subtitulo: 'GPIO (BCM)', color: '#2a0f1c', borde: '#4a1d32',
-    izquierda: ['3V3', 'GPIO2', 'GPIO3', 'GPIO4', 'GND', 'GPIO17', 'GPIO27', 'GPIO22', '3V3', 'GPIO10',
-      'GPIO9', 'GPIO11', 'GND', 'ID_SD', 'GPIO5', 'GPIO6', 'GPIO13', 'GPIO19', 'GPIO26', 'GND'],
-    derecha: ['5V', '5V', 'GND', 'GPIO14', 'GPIO15', 'GPIO18', 'GND', 'GPIO23', 'GPIO24', 'GND',
-      'GPIO25', 'GPIO8', 'GPIO7', 'ID_SC', 'GND', 'GPIO12', 'GND', 'GPIO16', 'GPIO20', 'GPIO21'],
-    pin: (etiqueta) => etiqueta.startsWith('GPIO') ? etiqueta : null
-  }
-};
-
 function dibujarPlaca(conexiones, placa) {
   const porPin = {};
-  conexiones.forEach((c) => { if (c.pin !== '-') porPin[c.pin] = c; });
+  conexiones.forEach((c) => { if (c.gpio !== null && c.gpio !== undefined) porPin[c.gpio] = c; });
 
   const ancho = 660, xPlaca = 250, anchoPlaca = 160, yPines = 132, fila = 24;
   const alto = yPines + placa.izquierda.length * fila + 52;
-  let svg = `<svg viewBox="0 0 ${ancho} ${alto}" role="img" aria-label="Placa ${placa.titulo} con las conexiones">`;
+  let svg = `<svg viewBox="0 0 ${ancho} ${alto}" role="img" aria-label="Placa ${escapar(placa.titulo)} con las conexiones">`;
 
   /* placa, módulo y USB */
   svg += `<rect x="${xPlaca}" y="10" width="${anchoPlaca}" height="${alto - 30}" rx="10" fill="${placa.color}" stroke="${placa.borde}"/>`;
   svg += `<rect x="${xPlaca + 22}" y="24" width="${anchoPlaca - 44}" height="88" rx="4" fill="#1b2533" stroke="#3a4a5e"/>`;
-  svg += `<text x="${xPlaca + anchoPlaca / 2}" y="64" text-anchor="middle" fill="#c9d4e2" font-size="14" font-weight="700">${placa.titulo}</text>`;
-  svg += `<text x="${xPlaca + anchoPlaca / 2}" y="84" text-anchor="middle" fill="#6b7c92" font-size="10">${placa.subtitulo}</text>`;
+  svg += `<text x="${xPlaca + anchoPlaca / 2}" y="64" text-anchor="middle" fill="#c9d4e2" font-size="14" font-weight="700">${escapar(placa.titulo)}</text>`;
+  svg += `<text x="${xPlaca + anchoPlaca / 2}" y="84" text-anchor="middle" fill="#6b7c92" font-size="10">${escapar(placa.subtitulo || '')}</text>`;
   svg += `<rect x="${xPlaca + anchoPlaca / 2 - 22}" y="${alto - 36}" width="44" height="22" rx="3" fill="#8a96a6"/>`;
   svg += `<text x="${xPlaca + anchoPlaca / 2}" y="${alto - 21}" text-anchor="middle" fill="#1b2533" font-size="9" font-weight="700">USB</text>`;
 
   const lado = (etiquetas, izquierda) => {
-    etiquetas.forEach((etiqueta, i) => {
+    etiquetas.forEach((elemento, i) => {
       const y = yPines + i * fila;
-      const pin = placa.pin(etiqueta);
+      const [etiqueta, pin] = Array.isArray(elemento) ? elemento : [elemento, null];
       const c = pin !== null ? porPin[pin] : null;
       const xPunto = izquierda ? xPlaca + 12 : xPlaca + anchoPlaca - 12;
       const color = c ? `var(--d-${c.tipo})` : '#3a4a5e';
 
       svg += `<circle cx="${xPunto}" cy="${y}" r="5" fill="${c ? color : '#0a0e14'}" stroke="${color}" stroke-width="1.5"/>`;
       svg += `<text x="${izquierda ? xPunto + 11 : xPunto - 11}" y="${y + 4}" text-anchor="${izquierda ? 'start' : 'end'}"
-               fill="${c ? '#e6edf5' : '#6b7c92'}" font-size="11">${etiqueta}</text>`;
+               fill="${c ? '#e6edf5' : '#6b7c92'}" font-size="11">${escapar(etiqueta)}</text>`;
 
       if (c) {
         const xBorde = izquierda ? xPlaca : xPlaca + anchoPlaca;
@@ -651,14 +644,15 @@ function dibujarPlaca(conexiones, placa) {
   return svg + '</svg>';
 }
 
-function mostrarConexiones(conexiones, destinoPlaca) {
+function mostrarConexiones(conexiones, datosPlaca) {
   if (!conexiones.length) {
     $('placa').innerHTML = vacio('Las conexiones aparecen cuando el programa compila sin errores.');
     $('tabla-conexiones').innerHTML = '';
     return;
   }
 
-  $('placa').innerHTML = dibujarPlaca(conexiones, DIBUJO_PLACA[destinoPlaca] || DIBUJO_PLACA.esp32);
+  /* Una placa sin dibujo en su perfil se muestra solo con la tabla. */
+  $('placa').innerHTML = datosPlaca?.dibujo ? dibujarPlaca(conexiones, datosPlaca.dibujo) : '';
 
   const filas = conexiones.map((c) => `
     <tr><td><span style="color: var(--d-${c.tipo})">●</span> ${escapar(c.dispositivo)}</td>
@@ -1469,6 +1463,23 @@ function mostrarCodigo(codigo, extension) {
   $('ino').innerHTML = `<table>${filas.join('')}</table>`;
 }
 
+/* ---------------- Wokwi (simulador en línea) ---------------- */
+
+function mostrarWokwi(wokwi) {
+  $('wokwi').hidden = !wokwi;
+  if (!wokwi) return;
+  $('wokwi-abrir').href = wokwi.proyecto;
+  $('wokwi-bibliotecas').hidden = !wokwi.bibliotecas;
+  $('wokwi-nota-bibliotecas').hidden = !wokwi.bibliotecas;
+}
+
+document.querySelectorAll('[data-wokwi]').forEach((boton) => boton.addEventListener('click', async () => {
+  const texto = boton.dataset.wokwi === 'codigo' ? ultimo?.codigo : ultimo?.wokwi?.[boton.dataset.wokwi];
+  if (!texto) return aviso('Compile el programa sin errores primero', 'error');
+  await navigator.clipboard.writeText(texto);
+  aviso(`${boton.textContent.replace(/^\d\. Copiar /, '')} copiado`);
+}));
+
 $('copiar').addEventListener('click', async () => {
   if (!ultimo?.codigo) return aviso('Todavía no hay código generado', 'error');
   await navigator.clipboard.writeText(ultimo.codigo);
@@ -1535,11 +1546,11 @@ $('pines-vaciar').addEventListener('click', () => {
 });
 
 $('destino').addEventListener('change', () => {
-  destino = $('destino').value;
-  localStorage.setItem('domus.destino', destino);
+  placa = $('destino').value;
+  localStorage.setItem('domus.placa', placa);
   textoPines.value = localStorage.getItem(clavePines()) ?? '';
   validarPines();
-  aplicarDestino();
+  aplicarPlaca();
   compilar();
 });
 
@@ -1680,6 +1691,97 @@ $('dialogo-referencia').addEventListener('click', (e) => {
 
 
 /* ============================================================
+ * EJEMPLOS (interfaz/ejemplos.json): correctos y con errores
+ * ============================================================
+ */
+
+const COLOR_GRUPO = {
+  'Correctos': 'ok', 'Errores léxicos': 'lexico', 'Errores sintácticos': 'sintactico',
+  'Errores semánticos': 'semantico', 'Errores de la placa': 'placa'
+};
+let ejemplos = [];
+
+async function abrirEjemplos() {
+  if (!ejemplos.length) {
+    try { ejemplos = await (await fetch('ejemplos.json?v=18')).json(); } catch { return aviso('No se pudieron cargar los ejemplos', 'error'); }
+    const grupos = [...new Set(ejemplos.map((e) => e.grupo))];
+    $('lista-ejemplos').innerHTML = `<p class="ayuda">Al abrir un ejemplo se reemplaza el programa del editor. Arriba del editor
+      queda una nota con qué pasa y cómo se soluciona.</p>` + grupos.map((g) => `
+      <section class="grupo-ejemplos">
+        <h4><span class="marca-ejemplo ${COLOR_GRUPO[g] || ''}"></span>${escapar(g)}</h4>
+        <div class="tarjetas-ejemplos">${ejemplos.map((e, i) => e.grupo !== g ? '' : `
+          <button class="tarjeta-ejemplo" data-ejemplo="${i}">
+            <b>${escapar(e.titulo)}</b>
+            <span>${escapar(e.explicacion)}</span>
+            ${e.placa ? `<small>Placa: ${escapar(placas[e.placa]?.corto || e.placa)}</small>` : ''}
+          </button>`).join('')}
+        </div>
+      </section>`).join('');
+  }
+  $('dialogo-ejemplos').showModal();
+}
+
+function cargarEjemplo(e) {
+  if (!puedeReemplazar()) return;
+  $('dialogo-ejemplos').close();
+
+  /* La placa y los pines del ejemplo (los demás ejemplos usan los pines automáticos). */
+  if (e.placa && placas[e.placa] && e.placa !== placa) {
+    placa = e.placa;
+    localStorage.setItem('domus.placa', placa);
+    aplicarPlaca();
+  }
+  textoPines.value = e.pines || '';
+  localStorage.setItem(clavePines(), textoPines.value);
+  validarPines();
+
+  cargarCodigo(e.codigo, e.titulo.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
+
+  $('nota-titulo').textContent = `${e.grupo}: ${e.titulo}`;
+  $('nota-texto').textContent = e.explicacion;
+  $('nota-solucion').textContent = e.solucion ? `Solución: ${e.solucion}` : '';
+  $('nota-solucion').hidden = !e.solucion;
+  $('nota-ejemplo').className = `nota-ejemplo ${COLOR_GRUPO[e.grupo] || ''}`;
+  $('nota-ejemplo').hidden = false;
+  aviso(`Ejemplo: ${e.titulo}`);
+}
+
+$('ejemplos').addEventListener('click', abrirEjemplos);
+$('cerrar-ejemplos').addEventListener('click', () => $('dialogo-ejemplos').close());
+$('dialogo-ejemplos').addEventListener('click', (ev) => {
+  if (ev.target === ev.currentTarget) ev.currentTarget.close();
+  const boton = ev.target.closest('[data-ejemplo]');
+  if (boton) cargarEjemplo(ejemplos[+boton.dataset.ejemplo]);
+});
+$('cerrar-nota').addEventListener('click', () => { $('nota-ejemplo').hidden = true; });
+
+
+/* ============================================================
+ * MANUAL DE USUARIO
+ * ============================================================
+ */
+
+function abrirManual() {
+  if (!$('manual-indice').innerHTML) {
+    $('manual-indice').innerHTML = [...document.querySelectorAll('#manual-texto section')].map((s) =>
+      `<a href="#${s.id}" data-ir="${s.id}">${escapar(s.querySelector('h3').textContent)}</a>`).join('');
+  }
+  $('dialogo-manual').showModal();
+}
+
+$('manual').addEventListener('click', abrirManual);
+$('cerrar-manual').addEventListener('click', () => $('dialogo-manual').close());
+$('dialogo-manual').addEventListener('click', (ev) => {
+  if (ev.target === ev.currentTarget) ev.currentTarget.close();
+  const enlace = ev.target.closest('[data-ir]');
+  if (enlace) {
+    ev.preventDefault();
+    document.getElementById(enlace.dataset.ir).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+});
+
+
+/* ============================================================
  * ARCHIVOS
  * ============================================================
  */
@@ -1740,9 +1842,10 @@ $('compilar').addEventListener('click', () => compilar(true));
  * ============================================================
  */
 
-function iniciar() {
+async function iniciar() {
+  await cargarPlacas();
   textoPines.value = localStorage.getItem(clavePines()) ?? '';
-  aplicarDestino();
+  aplicarPlaca();
   $('optimizar').checked = localStorage.getItem('domus.optimizar') !== '0';
   validarPines();
 

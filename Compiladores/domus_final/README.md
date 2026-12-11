@@ -3,8 +3,10 @@
 DOMUS es un lenguaje para describir un edificio (pisos, espacios y dispositivos)
 y programar lo que hacen sus dispositivos. El compilador, escrito en PHP, lee un
 archivo `.domus`, lo analiza y lo traduce en 7 fases y genera el programa para la
-placa elegida: **C++ (`.ino`) para un ESP32** o **Python (`.py`) para una Raspberry Pi**.
-Las fases 1 a 6 no dependen de la placa; solo la última cambia. La interfaz web incluye además un
+placa elegida: **C++ (`.ino`) para un ESP32 o un Arduino Uno** o **Python (`.py`) para
+una Raspberry Pi**. Las fases 1 a 6 no dependen de la placa; solo la última cambia, y
+todo lo que depende del hardware (pines, voltaje, conversor analógico) está en un
+**perfil de placa** JSON. La interfaz web incluye además un
 **simulador**: el edificio en 3D (o en plano) que ejecuta el programa sin necesidad
 de placa, con un modelo del ambiente (temperatura, personas, hora del día).
 
@@ -27,7 +29,8 @@ programa.domus → léxico → sintáctico → AST → semántico → intermedio
 
 La explicación técnica de cada fase (gramática, autómatas, tabla de transiciones,
 tabla de símbolos, código intermedio y optimizaciones, con un ejemplo completo)
-está en [docs/DOCUMENTACION.md](docs/DOCUMENTACION.md).
+está en [documentacion/DOCUMENTACION_TECNICA.md](documentacion/DOCUMENTACION_TECNICA.md).
+Toda la documentación está en la carpeta [documentacion/](documentacion/README.md).
 
 Errores: el análisis no se detiene en el primero. El sintáctico usa
 **recuperación en modo pánico** (descarta tokens hasta un `;`, `{` o `}` y sigue) y
@@ -64,21 +67,30 @@ domus_final/
 │   ├── 6_optimizacion/    Fase 6: mejora el código intermedio
 │   │   └── Optimizador.php
 │   ├── 7_generador/       Fase 7: código intermedio → programa para la placa
-│   │   ├── Generador.php           lo común: dispositivos, sensores, pines (clase base)
-│   │   ├── GeneradorArduino.php    ESP32 → C++ (.ino)
-│   │   └── GeneradorPython.php     Raspberry Pi → Python (.py, gpiozero)
+│   │   ├── PerfilPlaca.php         lee y valida los perfiles de placas/
+│   │   ├── DiagramaWokwi.php       el circuito para el simulador Wokwi (diagram.json)
+│   │   ├── Generador.php           lo común: dispositivos, sensores, pines (según el perfil)
+│   │   ├── GeneradorArduino.php    C++ (.ino): ESP32, Arduino Uno
+│   │   └── GeneradorPython.php     Python (.py, gpiozero): Raspberry Pi
 │   └── Compilador.php     Une las 7 fases; lo usan la consola, la interfaz y las pruebas
+│
+├── placas/                Perfiles de placa (el hardware): esp32, uno, raspberry
 │
 ├── interfaz/              Interfaz web
 │   ├── index.html         estructura de la página
 │   ├── estilo.css         diseño
-│   ├── app.js             editor, pestañas y simulador (no compila: lo hace api.php)
+│   ├── app.js             editor, pestañas, simulador, ejemplos y manual (no compila: lo hace api.php)
+│   ├── ejemplos.json      programas de ejemplo, correctos y con errores (botón Ejemplos)
 │   ├── simulador3d.js     edificio en 3D y modelo del ambiente
 │   └── api.php            recibe el código y llama a compilador/Compilador.php
 │
-├── docs/
-│   ├── DOCUMENTACION.md   explicación técnica de cada fase
-│   └── PRUEBA_ESP32.md    cómo probarlo en una placa ESP32 real
+├── documentacion/
+│   ├── README.md                  índice: qué leer según para qué
+│   ├── COMO_SE_DESARROLLO.md      cómo se hizo, tecnologías y estado actual
+│   ├── GUION_EXPOSICION.md        guion para presentarlo usando la interfaz
+│   ├── DOCUMENTACION_TECNICA.md   explicación técnica de cada fase
+│   ├── PRUEBA_ESP32.md            cómo probarlo en una placa ESP32 real
+│   └── PRUEBA_WOKWI.md            cómo probarlo sin placa, en el simulador Wokwi
 │
 ├── tests/
 │   ├── run_tests.php      todas las pruebas
@@ -99,7 +111,9 @@ php domus.php <programa.domus> [opciones]
 
 | Opción | Qué hace |
 |---|---|
-| `--destino placa` | `esp32` (C++, por defecto) o `raspberry` (Python) |
+| `--placa placa` | `esp32` (por defecto), `uno` o `raspberry`, o la ruta de un perfil `.json` |
+| `--placas` | Muestra las placas disponibles y sus pines |
+| `--wokwi` | Genera también `diagram.json` y `libraries.txt` para probar en [Wokwi](https://wokwi.com) (ESP32 y Uno) |
 | `-o archivo` | Dónde escribir el resultado (por defecto `generado/<nombre>/<nombre>.ino` o `.py`) |
 | `--pines archivo.json` | Asigna los pines a mano (ver abajo) |
 | `--verificar` | Solo revisa errores; no escribe el programa |
@@ -113,7 +127,7 @@ php domus.php <programa.domus> [opciones]
 | `-h`, `--ayuda` | Ayuda |
 
 En Windows también funciona `domus casa.domus -o casa.ino`. Para la Raspberry Pi:
-`php domus.php casa.domus --destino raspberry`.
+`php domus.php casa.domus --placa raspberry`; para el Arduino Uno, `--placa uno`.
 
 Los errores salen como en gcc, con la línea y una marca en la columna; se muestran
 todos, no solo el primero, y al final las advertencias:
@@ -141,8 +155,12 @@ http://localhost:8080. Necesita PHP en el PATH.
 - Compila mientras se escribe; las 7 fases se ponen en verde, o en rojo la que falla.
 - Cada error se marca en rojo en su línea, y cada advertencia en amarillo; un clic
   en la lista de problemas lleva a la línea.
-- Selector de **placa** en la barra: ESP32 (C++) o Raspberry Pi (Python). Cada placa
-  guarda su propia configuración de pines.
+- Selector de **placa** en la barra: ESP32 o Arduino Uno (C++) y Raspberry Pi
+  (Python), según los perfiles de `placas/`. Cada placa guarda sus propios pines.
+- **Ejemplos**: 17 programas, correctos y con un error de cada tipo (léxico,
+  sintáctico, semántico y de la placa); al abrir uno, una nota arriba del editor
+  explica qué pasa y cómo se soluciona.
+- **Manual** de usuario y **Referencia** del lenguaje (F1), dentro de la página.
 - Pestañas: **Resumen**, **Simulación**, **Conexiones** (dibujo de la placa con
   cada dispositivo en su pin), **Tokens**, **Sintáctico**, **AST** (con el símbolo al
   que apunta cada nombre), **Símbolos**, **Intermedio** (antes y después de optimizar,
@@ -252,7 +270,8 @@ y cada instrucción lleva como comentario la instrucción intermedia de la que s
 | sensor de texto | entrada digital (botón a 3V3); `valores` = [bajo, alto] |
 
 Para probarlo en una placa real (materiales, circuito, Arduino IDE y la salida
-esperada) vea [docs/PRUEBA_ESP32.md](docs/PRUEBA_ESP32.md).
+esperada) vea [documentacion/PRUEBA_ESP32.md](documentacion/PRUEBA_ESP32.md). **Sin placa**, en el
+simulador Wokwi (el compilador arma el circuito), vea [documentacion/PRUEBA_WOKWI.md](documentacion/PRUEBA_WOKWI.md).
 
 ## Qué hace el `.py` generado (Raspberry Pi)
 
@@ -277,13 +296,66 @@ Pines automáticos: salidas en GPIO 17, 27, 22, 5, 6, 13…; sensores digitales 
 GPIO 23, 24, 25, 4, 18; numéricos en los canales 0–7 del MCP3008. Los GPIO 8–11 quedan
 para el bus SPI del conversor.
 
-**Agregar otra placa:** una subclase de `Generador` (pines de la placa y cómo se
-escribe cada instrucción) y una línea en `Generador::DESTINOS`. Las fases 1 a 6 no cambian.
+## Perfiles de placa: el hardware separado del programa
+
+Un `.domus` no dice nada de pines ni de placas. Todo lo que depende del hardware está
+en un **perfil** JSON de la carpeta `placas/`:
+
+| Placa | Perfil | Genera | Voltaje | Sensores numéricos |
+|---|---|---|---|---|
+| ESP32 DevKit | `placas/esp32.json` | C++ (`.ino`) | 3,3 V | ADC interno, 0..4095 |
+| Arduino Uno | `placas/uno.json` | C++ (`.ino`) | 5 V | A0–A5, 0..1023 |
+| Raspberry Pi | `placas/raspberry.json` | Python (`.py`) | 3,3 V | conversor MCP3008 |
+
+El mismo programa sirve para las tres cambiando solo `--placa` (o el selector de la
+interfaz). `php domus.php --placas` muestra los pines de cada una.
+
+```json
+{
+    "nombre": "Arduino Uno",
+    "generador": "arduino",
+    "voltaje": 5,
+    "nombres": { "14": "A0", "15": "A1" },
+    "pines": {
+        "salida":    [2, 4, 7, 8, 12, 13],
+        "pwm":       [3, 5, 6, 11, 9, 10],
+        "servo":     [9, 10, 2, 4],
+        "entrada":   [12, 8, 7, 4, 2],
+        "analogico": [14, 15, 16, 17, 18, 19]
+    },
+    "reservados": { "0": "RX: lo usa el USB", "1": "TX: lo usa el USB" },
+    "analogico": { "maximo": 1023 },
+    "entrada": "externa",
+    "servo": "Servo"
+}
+```
+
+| Campo | Qué dice |
+|---|---|
+| `generador` | lenguaje de salida: `arduino` (C++) o `python` |
+| `pines` | para qué sirve cada pin, en orden de preferencia para la asignación automática: `salida` (luz, cámara), `pwm` (ventilador), `servo` (puerta), `entrada` (sensor de texto), `analogico` (sensor numérico) |
+| `reservados` | pines que no se pueden usar, con el motivo (se muestra en el error) |
+| `analogico` | `{"maximo": 4095}` para el conversor interno, o `{"conversor": "MCP3008", "canales": 8}` para uno externo (el "pin" del sensor es el canal) |
+| `entrada` | `pulldown` (resistencia interna) o `externa` (hay que poner una de 10 kΩ a GND) |
+| `servo` | biblioteca de servos del Arduino IDE (`ESP32Servo`, `Servo`) |
+| `voltaje`, `nombres`, `prefijo` | para las instrucciones de conexión y para mostrar los pines (`A0`, `GPIO17`) |
+| `dibujo` | cómo dibuja la interfaz la placa (opcional) |
+
+Con el perfil, el compilador **valida cada pin según lo que necesita el dispositivo**:
+un ventilador en el pin 2 del Uno da *"el pin 2 de la placa Arduino Uno no sirve como
+salida PWM para 'ventilador v (s)' (sirve como: salida digital, servomotor, entrada
+digital)"*.
+
+**Agregar una placa** con un lenguaje que ya existe (por ejemplo un Arduino Mega o un
+ESP8266) es escribir un JSON en `placas/`, sin tocar el compilador; también se puede
+usar un perfil propio desde cualquier carpeta: `--placa mi_placa.json`. Un lenguaje
+nuevo es otra subclase de `Generador` y una línea en `PerfilPlaca::GENERADORES`.
 
 ## Pines
 
-Si no se indican, se asignan solos: salidas en 2, 4, 5, 18, 19, 21, 22, 23, 25…;
-sensores analógicos en 34, 35, 36, 39; digitales en 13–17. Para elegirlos se usa un
+Si no se indican, se asignan solos según el perfil de la placa (en el ESP32: salidas
+en 2, 4, 5, 18, 19, 21, 22, 23, 25…; sensores analógicos en 34, 35, 36, 39; digitales
+en 13–17). Para elegirlos se usa un
 JSON: en la consola con `--pines`, en la interfaz en la pestaña **Pines** (que puede
 generarlo a partir del programa).
 
@@ -296,7 +368,8 @@ generarlo a partir del programa).
 ```
 
 La clave puede ser `nombre`, `espacio.nombre` o `edificio.espacio.nombre`.
-Los pines 34–39 solo sirven como entrada.
+Cada pin se valida con el perfil: en el ESP32, por ejemplo, los pines 34–39 solo
+sirven como entrada analógica, y el 1 y el 3 los usa el monitor serie.
 
 ## Pruebas
 

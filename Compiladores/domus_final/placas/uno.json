@@ -1,0 +1,40 @@
+{
+    "nombre": "Arduino Uno",
+    "corto": "Arduino Uno",
+    "generador": "arduino",
+    "voltaje": 5,
+    "descripcion": "Qué conectar en cada pin del Arduino Uno. Los pines A0–A5 leen los sensores numéricos; el ventilador necesita un pin PWM (~).",
+    "nombres": { "14": "A0", "15": "A1", "16": "A2", "17": "A3", "18": "A4", "19": "A5" },
+    "pines": {
+        "salida":    [2, 4, 7, 8, 12, 13, 3, 5, 6, 9, 10, 11, 14, 15, 16, 17, 18, 19],
+        "pwm":       [3, 5, 6, 11, 9, 10],
+        "servo":     [9, 10, 2, 4, 7, 8, 12, 13, 3, 5, 6, 11],
+        "entrada":   [12, 8, 7, 4, 2, 13, 3, 5, 6, 9, 10, 11, 14, 15, 16, 17, 18, 19],
+        "analogico": [14, 15, 16, 17, 18, 19]
+    },
+    "reservados": {
+        "0": "RX: lo usa el USB (monitor serie)",
+        "1": "TX: lo usa el USB (monitor serie)"
+    },
+    "analogico": { "maximo": 1023 },
+    "entrada": "externa",
+    "servo": "Servo",
+    "wokwi": {
+        "parte": "wokwi-arduino-uno",
+        "proyecto": "https://wokwi.com/projects/new/arduino-uno",
+        "gnd": "GND.1",
+        "vcc": "5V",
+        "v5": "5V",
+        "ancho": 280
+    },
+    "dibujo": {
+        "titulo": "Arduino Uno",
+        "subtitulo": "ATmega328P",
+        "color": "#0f2236",
+        "borde": "#1d3d5c",
+        "izquierda": ["IOREF", "RESET", "3V3", "5V", "GND", "GND", "VIN",
+                      ["A0", 14], ["A1", 15], ["A2", 16], ["A3", 17], ["A4", 18], ["A5", 19]],
+        "derecha": ["AREF", "GND", ["D13", 13], ["D12", 12], ["~D11", 11], ["~D10", 10], ["~D9", 9], ["D8", 8],
+                    ["D7", 7], ["~D6", 6], ["~D5", 5], ["D4", 4], ["~D3", 3], ["D2", 2], ["TX", 1], ["RX", 0]]
+    }
+}

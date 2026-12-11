@@ -4,7 +4,7 @@ Este documento describe cómo funciona por dentro el compilador DOMUS, fase por
 fase: el analizador léxico y su autómata, la gramática y la tabla de transiciones
 del analizador sintáctico, el árbol de sintaxis abstracta, la tabla de símbolos y
 las reglas semánticas, el código intermedio, las optimizaciones y la generación de
-código para el ESP32. Al final se sigue un mismo programa a través de todas las
+código para cada placa (ESP32, Arduino Uno y Raspberry Pi). Al final se sigue un mismo programa a través de todas las
 fases.
 
 El uso (consola, interfaz web y pines) está en el [README](../README.md).
@@ -15,13 +15,13 @@ El uso (consola, interfaz web y pines) está en el [README](../README.md).
 
 DOMUS es un **lenguaje de dominio específico** para domótica: describe un edificio
 (pisos, espacios y dispositivos) y lo que deben hacer sus dispositivos. El
-compilador traduce ese programa a **C++ para Arduino**, listo para cargarse en un
-microcontrolador ESP32 que maneja luces, ventiladores, cámaras, puertas y sensores
-reales.
+compilador traduce ese programa a **C++ para Arduino** (ESP32 o Arduino Uno) o a
+**Python** (Raspberry Pi), listo para cargarse en la placa que maneja luces,
+ventiladores, cámaras, puertas y sensores reales.
 
 Es un compilador **de varias pasadas** (cada fase recorre el resultado completo de
-la anterior) y **de fuente a fuente**: su lenguaje objeto es C++, que luego el
-Arduino IDE compila a código máquina del ESP32. Tiene las dos partes clásicas:
+la anterior) y **de fuente a fuente**: su lenguaje objeto es C++ (que luego el
+Arduino IDE compila a código máquina de la placa) o Python. Tiene las dos partes clásicas:
 
 - **Análisis** (front-end): léxico, sintáctico, AST y semántico. Comprueba que el
   programa esté bien escrito y tenga sentido, y construye la tabla de símbolos.
@@ -515,20 +515,58 @@ siempre es verdadera: el 'sino' nunca se ejecuta".
 
 ## 8. Generación de código
 
-Es la única fase que depende de la placa. Está dividida en una clase base y una
-subclase por destino (`--destino` en la consola, selector de placa en la interfaz):
+Es la única fase que depende de la placa, y separa dos cosas:
+
+- **El hardware**, en un **perfil de placa** JSON (`placas/esp32.json`,
+  `placas/uno.json`, `placas/raspberry.json`): para qué sirve cada pin, qué pines
+  están reservados, el voltaje, cómo se leen los sensores numéricos, la biblioteca de
+  servos. Se elige con `--placa` en la consola o el selector de la interfaz.
+- **El lenguaje**, en una subclase de `Generador` por lenguaje de salida.
 
 | Clase | Qué hace |
 |---|---|
-| `Generador` | lo común: dispositivos desde la tabla de símbolos, tipo y lectura de cada sensor, asignación y validación de pines, tabla de conexiones |
-| `GeneradorArduino` | ESP32: pines del ESP32 y C++ para el Arduino IDE (`.ino`) |
-| `GeneradorPython` | Raspberry Pi: GPIO (BCM), conversor MCP3008 y Python con gpiozero (`.py`) |
+| `PerfilPlaca` | lee y valida un perfil (campos obligatorios, capacidades conocidas) |
+| `Generador` | lo común, según el perfil: dispositivos desde la tabla de símbolos, tipo y lectura de cada sensor, asignación y validación de pines, tabla de conexiones |
+| `GeneradorArduino` | C++ para el Arduino IDE (`.ino`): ESP32 y Arduino Uno |
+| `GeneradorPython` | Python con gpiozero (`.py`): Raspberry Pi |
 
-Las dos subclases reciben **el mismo código intermedio**: el front-end y el
-optimizador no saben para qué placa se compila. Esto es lo que permite cambiar
-de destino escribiendo solo un back-end nuevo.
+Las subclases reciben **el mismo código intermedio**: el front-end y el optimizador
+no saben para qué placa se compila. Una placa nueva con un lenguaje que ya existe es
+solo un JSON; un lenguaje nuevo es una subclase más.
 
-### 8.1 ESP32 (C++)
+**Asignación de pines con el perfil.** Cada dispositivo necesita una *capacidad*:
+
+| Dispositivo | Capacidad |
+|---|---|
+| luz, camara | `salida` |
+| ventilador | `pwm` |
+| puerta | `servo` |
+| sensor numérico | `analogico` (o un canal del conversor externo) |
+| sensor de texto | `entrada` |
+
+Primero se toman los pines del archivo de pines y se validan: el pin no puede estar
+reservado y debe tener la capacidad que necesita el dispositivo. Después, a los demás
+se les da el primer pin libre de la lista de su capacidad (el orden del perfil es el
+orden de preferencia). Un pin ocupado no se repite; los canales de un conversor
+externo no chocan con los pines del mismo número.
+
+Lo que el generador de C++ toma del perfil: la resolución del conversor
+(`analogRead(pin) / 4095.0` en el ESP32, `/ 1023.0` en el Uno), el modo de las
+entradas (`INPUT_PULLDOWN` o `INPUT` con una resistencia externa) y la biblioteca de
+servos (`ESP32Servo.h` o `Servo.h`).
+
+Dos detalles del `.ino`:
+
+- **Los `struct` van antes de cualquier función.** El IDE de Arduino escribe solo los
+  prototipos de todas las funciones antes de la primera de ellas, y
+  `void iniciar(Luz& d);` necesita que `Luz` ya exista.
+- **Wokwi.** `DiagramaWokwi` arma, con la tabla de conexiones y los datos `wokwi` del
+  perfil, el circuito para el simulador [Wokwi](https://wokwi.com): un LED por luz,
+  cámara o ventilador, un servo por puerta, un potenciómetro por sensor numérico y un
+  interruptor por sensor de texto, todo cableado a los pines asignados. Ver
+  [PRUEBA_WOKWI.md](PRUEBA_WOKWI.md).
+
+### 8.1 C++ (ESP32, Arduino Uno)
 
 `GeneradorArduino.php` traduce cada procedimiento del código intermedio a una
 función de C++. Los dispositivos salen de la tabla de símbolos y los pines, del
@@ -822,7 +860,7 @@ php domus.php casa.domus --tokens --ast --simbolos --intermedio --optimizado
 
 ## 11. Pruebas
 
-`php tests/run_tests.php` ejecuta 183 pruebas:
+`php tests/run_tests.php` ejecuta 221 pruebas:
 
 | Sección | Qué prueba |
 |---|---|
@@ -831,7 +869,9 @@ php domus.php casa.domus --tokens --ast --simbolos --intermedio --optimizado
 | 5 | forma del AST |
 | 6 | el `.ino` generado; si hay `g++`, que compile y que un `cuando` reaccione a un sensor en una simulación |
 | 6b | el `.py` para Raspberry Pi: pines, máquina de bloques, errores de pines; si hay `python`, que compile y la misma simulación con una gpiozero falsa |
+| 6c | perfiles de placa: el mismo programa para las tres placas, el Arduino Uno (con simulación), pines sin PWM, reservados o inexistentes, perfiles propios y perfiles con errores; el circuito de Wokwi (pines que existen en la placa) y el orden de los `struct` en el `.ino` |
 | 7 | el compilador completo |
 | 8 | código intermedio |
 | 9 | cada optimización y sus advertencias |
 | 10 | recuperación de errores, advertencias y tabla de símbolos |
+| 11 | los 17 ejemplos de la interfaz (`interfaz/ejemplos.json`): cada uno da el resultado que explica |

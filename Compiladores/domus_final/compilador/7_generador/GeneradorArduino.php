@@ -4,10 +4,11 @@
  * GENERADOR DE CODIGO FINAL: CODIGO INTERMEDIO -> ARDUINO (.ino)
  *
  * Traduce cada instrucción del código intermedio (ya optimizado)
- * a C++ para un ESP32. Lo común a todas las placas (dispositivos,
- * sensores, pines) está en la clase base Generador. Los dispositivos salen de la tabla de
- * símbolos; los pines, del archivo de pines (JSON) o se asignan
- * automáticamente.
+ * a C++ para el Arduino IDE. Sirve para cualquier placa cuyo perfil
+ * diga "generador": "arduino" (ESP32, Arduino Uno...). Del perfil
+ * salen la biblioteca de servos, la resolución del conversor
+ * analógico y el modo de las entradas digitales; los pines los
+ * asigna y valida la clase base Generador.
  *
  *   código intermedio              C++ generado
  *   t1 = leer temperatura[A101]    t1 = temperatura_A101.valor;
@@ -42,14 +43,6 @@ require_once __DIR__ . '/Generador.php';
 
 class GeneradorArduino extends Generador
 {
-    /* Pines del ESP32 que se asignan si el archivo de pines no los indica. */
-    private const PINES_SALIDA = [2, 4, 5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33];
-    private const PINES_ANALOGICOS = [34, 35, 36, 39];
-    private const PINES_DIGITALES = [13, 14, 15, 16, 17];
-
-    /* Pines que el ESP32 solo puede usar como entrada. */
-    private const SOLO_ENTRADA = [34, 35, 36, 39];
-
     /* Función de la biblioteca que ejecuta cada acción. */
     private const FUNCIONES = [
         'encender' => 'encender',
@@ -61,42 +54,6 @@ class GeneradorArduino extends Generador
         'estado' => 'estado'
     ];
 
-    public function Extension(): string
-    {
-        return 'ino';
-    }
-
-
-    public function Placa(): string
-    {
-        return 'ESP32';
-    }
-
-
-    protected function PinesLibres(array $d): array
-    {
-        return match (true) {
-            $d['tipo'] !== SENSOR => self::PINES_SALIDA,
-            $d['lectura'] === 'analogico' => self::PINES_ANALOGICOS,
-            default => self::PINES_DIGITALES
-        };
-    }
-
-
-    protected function PinInvalido(array $d, int $pin): ?string
-    {
-        if ($pin < 0 || $pin > 39) {
-            return "el pin de '{$this->Descripcion($d)}' no es valido (el ESP32 tiene los pines 0 a 39).";
-        }
-
-        if ($d['tipo'] !== SENSOR && in_array($pin, self::SOLO_ENTRADA, true)) {
-            return "el pin $pin del ESP32 solo es de entrada; no sirve para '{$this->Descripcion($d)}'.";
-        }
-
-        return null;
-    }
-
-
     /* ============================================================
      * 1. ESCRITURA DEL PROGRAMA
      * ============================================================
@@ -107,15 +64,27 @@ class GeneradorArduino extends Generador
         $tipos = $this->TiposUsados();
         $eventos = array_keys($programa->eventos);
 
+        /* C++ lee los sensores numéricos con analogRead: no sabe usar un conversor externo. */
+        foreach ($this->dispositivos as $d) {
+            if ($this->PorConversor($d)) {
+                throw new ErrorGeneracion(
+                    $d['simbolo']->linea,
+                    $d['simbolo']->columna,
+                    "la placa {$this->perfil->Corto()} lee los sensores numericos con un {$this->perfil->Conversor()}, "
+                    . "y el generador de C++ solo sabe usar analogRead ('{$d['nombre']}')."
+                );
+            }
+        }
+
         $c = [];
         $c[] = '/*';
         $c[] = " * Generado por el compilador DOMUS a partir de $origen";
         $c[] = ' * No lo edite a mano: modifique el .domus y vuelva a compilar.';
         $c[] = ' *';
-        $c[] = ' * Placa: ESP32. Monitor serie a 115200 baudios.';
+        $c[] = " * Placa: {$this->perfil->Nombre()}. Monitor serie a 115200 baudios.";
 
         if (in_array('puerta', $tipos, true)) {
-            $c[] = ' * Requiere la biblioteca ESP32Servo (Arduino IDE: Herramientas > Gestionar bibliotecas).';
+            $c[] = " * Requiere la biblioteca {$this->perfil->BibliotecaServo()} (Arduino IDE: Herramientas > Gestionar bibliotecas).";
         }
 
         if ($this->dispositivos !== []) {
@@ -131,7 +100,7 @@ class GeneradorArduino extends Generador
         $c[] = '#include <Arduino.h>';
 
         if (in_array('puerta', $tipos, true)) {
-            $c[] = '#include <ESP32Servo.h>';
+            $c[] = "#include <{$this->perfil->BibliotecaServo()}.h>";
         }
 
         $c[] = '';
@@ -376,27 +345,7 @@ class GeneradorArduino extends Generador
 
 
     /* ============================================================
-     * 2. TEXTOS
-     * ============================================================
-     */
-
-    protected function Conexion(array $d): string
-    {
-        return match ($d['tipo']) {
-            LUZ, CAMARA => 'LED + resistencia 220 ohm a GND',
-            VENTILADOR => 'PWM: LED (brillo = velocidad) o motor con transistor',
-            PUERTA => 'servo: senal al pin, V+ a 5V, GND a GND',
-            SENSOR => match ($d['lectura']) {
-                'analogico' => "analogico: potenciometro entre 3V3 y GND (0..4095 -> {$d['rango'][0]}..{$d['rango'][1]})",
-                'digital' => "digital: boton a 3V3 (alto = {$d['valores'][1]}, bajo = {$d['valores'][0]})",
-                default => 'sin conexion (cambia solo con asignaciones)'
-            }
-        };
-    }
-
-
-    /* ============================================================
-     * 3. BIBLIOTECA DEL PROGRAMA GENERADO
+     * 2. BIBLIOTECA DEL PROGRAMA GENERADO
      *
      * Solo se incluyen los tipos que el programa usa.
      * ============================================================
@@ -492,14 +441,14 @@ CPP;
         if (in_array('sensor_numero', $tipos, true)) {
             $codigo .= <<<'CPP'
 
-// Sensor numerico: la lectura analogica (0..4095) se escala a [minimo, maximo].
+// Sensor numerico: la lectura analogica (0..MAXIMO_ADC) se escala a [minimo, maximo].
 // pin -1: sin conexion, el valor solo cambia con asignaciones.
 struct SensorNumero { const char* nombre; const char* espacio; int pin; float valor; float minimo; float maximo; };
 void iniciar(SensorNumero& s) { }
 String describir(const SensorNumero& s) { return numeroTexto(s.valor); }
 void leer(SensorNumero& s) {
   if (s.pin < 0) return;
-  float v = round(s.minimo + (s.maximo - s.minimo) * analogRead(s.pin) / 4095.0);
+  float v = round(s.minimo + (s.maximo - s.minimo) * analogRead(s.pin) / MAXIMO_ADC.0);
   if (v != s.valor) {
     s.valor = v;
     avisar(s.nombre, s.espacio, "= " + numeroTexto(v));
@@ -518,9 +467,10 @@ CPP;
             $codigo .= <<<'CPP'
 
 // Sensor de texto: entrada digital; HIGH = alto, LOW = bajo.
+// Modo de la entrada: con pulldown interno si la placa tiene resistencia interna; si no, INPUT con una de 10k a GND.
 // pin -1: sin conexion, el valor solo cambia con asignaciones.
 struct SensorTexto { const char* nombre; const char* espacio; int pin; String valor; const char* bajo; const char* alto; };
-void iniciar(SensorTexto& s) { if (s.pin >= 0) pinMode(s.pin, INPUT_PULLDOWN); }
+void iniciar(SensorTexto& s) { if (s.pin >= 0) pinMode(s.pin, MODO_ENTRADA); }
 String describir(const SensorTexto& s) { return s.valor; }
 void leer(SensorTexto& s) {
   if (s.pin < 0) return;
@@ -545,6 +495,24 @@ template <typename T>
 void estado(const T& d) { avisar(d.nombre, d.espacio, "estado: " + describir(d)); }
 CPP;
 
-        return $codigo;
+        /*
+         * Los struct van antes de cualquier función: el IDE de Arduino
+         * (y Wokwi) escribe solo los prototipos de todas las funciones
+         * justo antes de la primera, y un prototipo como
+         * "void iniciar(Luz& d);" necesita que Luz ya exista.
+         */
+        preg_match_all('/^struct .*\n/m', $codigo, $structs);
+        $codigo = str_replace(
+            "void revisarEventos();\n",
+            "// Tipos de dispositivo (antes de las funciones: el IDE de Arduino pone ahi los prototipos).\n"
+            . implode('', $structs[0]) . "\nvoid revisarEventos();\n",
+            preg_replace('/^struct .*\n/m', '', $codigo)
+        );
+
+        /* Lo que cambia según la placa (perfil). */
+        return strtr($codigo, [
+            'MAXIMO_ADC' => (string)$this->perfil->MaximoAnalogico(),
+            'MODO_ENTRADA' => $this->perfil->PulldownInterno() ? 'INPUT_PULLDOWN' : 'INPUT'
+        ]);
     }
 }

@@ -6,7 +6,8 @@
  *   php domus.php programa.domus                 genera generado/programa/programa.ino
  *   php domus.php programa.domus -o salida.ino   genera salida.ino
  *   php domus.php programa.domus --verificar     solo revisa errores
- *   php domus.php programa.domus --destino raspberry   genera Python para Raspberry Pi
+ *   php domus.php programa.domus --placa raspberry     genera Python para Raspberry Pi
+ *   php domus.php programa.domus --placa mi_placa.json con un perfil de placa propio
  *   php domus.php --ayuda                        todas las opciones
  *
  *   php domus.php programa.domus --intermedio    muestra el código intermedio
@@ -20,7 +21,7 @@ require_once __DIR__ . '/compilador/Compilador.php';
 
 
 const AYUDA = <<<'TXT'
-DOMUS - compilador de DOMUS para casas inteligentes (ESP32 o Raspberry Pi)
+DOMUS - compilador de DOMUS para casas inteligentes (ESP32, Arduino Uno, Raspberry Pi)
 
 Uso:
   php domus.php <programa.domus> [opciones]
@@ -28,8 +29,14 @@ Uso:
 Opciones:
   -o <archivo>            donde guardar el programa generado
                           (por defecto: generado/<nombre>/<nombre>.ino o .py)
-  --destino <placa>       esp32 (C++ para Arduino IDE, por defecto)
-                          raspberry (Python con gpiozero)
+  --placa <placa>         perfil de la placa (carpeta placas/):
+                            esp32      ESP32 DevKit, C++ (por defecto)
+                            uno        Arduino Uno, C++
+                            raspberry  Raspberry Pi, Python (gpiozero)
+                          o la ruta de un perfil propio (.json)
+  --placas                muestra las placas disponibles y sus pines
+  --wokwi                 tambien genera diagram.json y libraries.txt para probar
+                          el programa en el simulador Wokwi (ESP32 o Arduino Uno)
   --pines <archivo.json>  pin de cada dispositivo (los que falten se asignan solos)
   --verificar             solo analiza el programa, no genera codigo
   --tokens                muestra los tokens (fase lexica)
@@ -60,6 +67,7 @@ function LeerArgumentos(array $argumentos): array
         'salida' => null,
         'pines' => null,
         'verificar' => false,
+        'wokwi' => false,
         'tokens' => false,
         'sintactico' => false,
         'ast' => false,
@@ -67,7 +75,7 @@ function LeerArgumentos(array $argumentos): array
         'intermedio' => false,
         'optimizado' => false,
         'optimizar' => true,
-        'destino' => 'esp32'
+        'placa' => 'esp32'
     ];
 
     for ($i = 0; $i < count($argumentos); $i++) {
@@ -87,15 +95,29 @@ function LeerArgumentos(array $argumentos): array
                 $opciones[$a === '-o' ? 'salida' : 'pines'] = $valor;
                 break;
 
-            case '--destino':
+            case '--placa':
                 $valor = $argumentos[++$i] ?? null;
-                if (!isset(Generador::DESTINOS[$valor ?? ''])) {
-                    Salir('Destino desconocido: ' . ($valor ?? '(falta)') . '. Use esp32 o raspberry.', 2);
+                if ($valor === null) {
+                    Salir('Falta la placa despues de --placa. Use --placas para verlas.', 2);
                 }
-                $opciones['destino'] = $valor;
+                try {
+                    PerfilPlaca::Cargar($valor);
+                } catch (InvalidArgumentException $e) {
+                    Salir(ucfirst($e->getMessage()), 2);
+                }
+                $opciones['placa'] = $valor;
                 break;
 
+            case '--placas':
+                foreach (PerfilPlaca::Disponibles() as $id => $perfil) {
+                    $datos = $perfil->ComoArreglo();
+                    echo str_pad($id, 11), "{$datos['nombre']} -> {$datos['extension']}, {$datos['voltaje']} V\n";
+                    echo '           ', str_replace(' · ', "\n           ", $datos['leyenda']), "\n\n";
+                }
+                exit(0);
+
             case '--verificar':
+            case '--wokwi':
             case '--tokens':
             case '--sintactico':
             case '--ast':
@@ -196,7 +218,7 @@ if ($opciones['pines'] !== null) {
     }
 }
 
-$r = Compilador::Compilar($codigo, $pines, basename($archivo), $opciones['optimizar'], $opciones['destino']);
+$r = Compilador::Compilar($codigo, $pines, basename($archivo), $opciones['optimizar'], $opciones['placa']);
 
 if ($opciones['tokens']) {
     Titulo('TOKENS (fase lexica)');
@@ -281,6 +303,10 @@ if ($opciones['verificar']) {
     exit(0);
 }
 
+if ($opciones['wokwi'] && $r['wokwi'] === null) {
+    Salir('Wokwi no tiene la placa ' . PerfilPlaca::Cargar($opciones['placa'])->Nombre() . '; --wokwi sirve para esp32 y uno.', 2);
+}
+
 $salida = $opciones['salida'] ?? __DIR__ . "/generado/$nombre/$nombre.{$r['extension']}";
 $carpeta = dirname($salida);
 
@@ -292,10 +318,25 @@ if (file_put_contents($salida, $r['codigo']) === false) {
     Salir("No se pudo escribir: $salida", 2);
 }
 
-$placa = Generador::DESTINOS[$opciones['destino']][1];
+/* Proyecto para Wokwi: el circuito y las bibliotecas, junto al programa. */
+$wokwi = null;
+
+if ($opciones['wokwi']) {
+    file_put_contents("$carpeta/diagram.json", $r['wokwi']['diagrama']);
+    file_put_contents("$carpeta/libraries.txt", $r['wokwi']['bibliotecas']);
+    $wokwi = $r['wokwi']['proyecto'];
+}
+
+$placa = PerfilPlaca::Cargar($opciones['placa'])->Nombre();
 echo "$archivo: compilado para $placa.\n\n";
 printf("  %-34s %-7s %s\n", 'Dispositivo', 'Pin', 'Conexion');
 foreach ($r['conexiones'] as $c) {
     printf("  %-34s %-7s %s\n", $c['dispositivo'], $c['pin'], $c['conexion']);
 }
 echo "\nGenerado: ", realpath($salida) ?: $salida, "\n";
+
+if ($wokwi !== null) {
+    echo "Wokwi:    diagram.json y libraries.txt en la misma carpeta.\n";
+    echo "          Abra $wokwi y copie en sus pestanas sketch.ino (el programa),\n";
+    echo "          diagram.json y libraries.txt.\n";
+}

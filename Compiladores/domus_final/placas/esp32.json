@@ -1,0 +1,48 @@
+{
+    "nombre": "ESP32 DevKit (30 pines)",
+    "corto": "ESP32",
+    "generador": "arduino",
+    "voltaje": 3.3,
+    "descripcion": "Qué conectar en cada pin del ESP32 (DevKit de 30 pines). Los pines salen de la pestaña <b>Pines</b> o se asignan solos.",
+    "pines": {
+        "salida":    [2, 4, 5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 13, 14, 15, 16, 17],
+        "pwm":       [2, 4, 5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 13, 14, 15, 16, 17],
+        "servo":     [2, 4, 5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 13, 14, 15, 16, 17],
+        "entrada":   [13, 14, 15, 16, 17, 4, 5, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33],
+        "analogico": [34, 35, 36, 39, 32, 33]
+    },
+    "reservados": {
+        "0": "decide el modo de arranque (boot)",
+        "1": "TX0: lo usa el monitor serie",
+        "3": "RX0: lo usa el monitor serie",
+        "6": "lo usa la memoria flash",
+        "7": "lo usa la memoria flash",
+        "8": "lo usa la memoria flash",
+        "9": "lo usa la memoria flash",
+        "10": "lo usa la memoria flash",
+        "11": "lo usa la memoria flash",
+        "12": "decide el voltaje de la memoria al arrancar"
+    },
+    "analogico": { "maximo": 4095 },
+    "entrada": "pulldown",
+    "servo": "ESP32Servo",
+    "wokwi": {
+        "parte": "board-esp32-devkit-c-v4",
+        "proyecto": "https://wokwi.com/projects/new/esp32",
+        "nombres": { "36": "VP", "39": "VN" },
+        "gnd": "GND.1",
+        "vcc": "3V3",
+        "v5": "5V",
+        "ancho": 110
+    },
+    "dibujo": {
+        "titulo": "ESP32",
+        "subtitulo": "WROOM-32",
+        "color": "#0f2a22",
+        "borde": "#1d4a3a",
+        "izquierda": ["EN", ["VP", 36], ["VN", 39], ["D34", 34], ["D35", 35], ["D32", 32], ["D33", 33], ["D25", 25], ["D26", 26],
+                      ["D27", 27], ["D14", 14], ["D12", 12], ["D13", 13], "GND", "VIN"],
+        "derecha": [["D23", 23], ["D22", 22], ["TX0", 1], ["RX0", 3], ["D21", 21], ["D19", 19], ["D18", 18], ["D5", 5],
+                    ["TX2", 17], ["RX2", 16], ["D4", 4], ["D2", 2], ["D15", 15], "GND", "3V3"]
+    }
+}

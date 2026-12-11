@@ -9,8 +9,9 @@
  *   4. semántico     recorre el árbol, llena la tabla de símbolos
  *   5. intermedio    árbol -> código de tres direcciones
  *   6. optimización  mejora el código intermedio
- *   7. generación    código intermedio -> programa para la placa:
- *                    ESP32 (C++, .ino) o Raspberry Pi (Python, .py)
+ *   7. generación    código intermedio -> programa para la placa,
+ *                    según su perfil (placas/*.json): C++ (.ino) para
+ *                    ESP32 o Arduino Uno, Python (.py) para Raspberry Pi
  *
  * Las fases 1 y 2 y la 4 informan TODOS sus errores (no se
  * detienen en el primero). Si una fase tiene errores, las
@@ -32,6 +33,7 @@ require_once __DIR__ . '/4_semantico/AnalizadorSemantico.php';
 require_once __DIR__ . '/5_intermedio/GeneradorIntermedio.php';
 require_once __DIR__ . '/6_optimizacion/Optimizador.php';
 require_once __DIR__ . '/7_generador/Generador.php';
+require_once __DIR__ . '/7_generador/DiagramaWokwi.php';
 
 
 class Compilador
@@ -45,14 +47,15 @@ class Compilador
      * @param array  $pines      configuración de pines (contenido del JSON)
      * @param string $origen     nombre del archivo, para el encabezado del .ino
      * @param bool   $optimizar  false = el programa sale del código intermedio sin optimizar
-     * @param string $destino    placa de destino: 'esp32' o 'raspberry' (ver Generador::DESTINOS)
+     * @param string|array $placa  perfil de la placa: 'esp32', 'raspberry', 'uno' (placas/*.json),
+     *                            la ruta de un .json o el perfil ya leído
      */
     public static function Compilar(
         string $codigo,
         array $pines = [],
         string $origen = 'programa.domus',
         bool $optimizar = true,
-        string $destino = 'esp32'
+        string|array $placa = 'esp32'
     ): array {
         $tabla = new TablaLexica();
 
@@ -70,10 +73,11 @@ class Compilador
             'intermedio' => null,    // código de tres direcciones
             'optimizado' => null,    // el mismo, optimizado
             'optimizaciones' => [],  // qué cambió el optimizador
-            'destino' => $destino,  // placa para la que se genera
+            'placa' => null,         // id del perfil de la placa ('esp32', 'raspberry', 'uno')
             'extension' => null,     // 'ino' o 'py'
             'codigo' => null,        // el programa generado
-            'conexiones' => []
+            'conexiones' => [],
+            'wokwi' => null          // proyecto para el simulador Wokwi (si la placa esta en Wokwi)
         ];
 
         /* 1. Léxico: la lista completa de tokens (también los erróneos). */
@@ -156,7 +160,13 @@ class Compilador
         usort($resultado['advertencias'], fn (array $a, array $b): int => $a['linea'] <=> $b['linea']);
 
         /* 7. Generación del programa para la placa elegida. */
-        $generador = Generador::Crear($destino, $pines);
+        try {
+            $generador = Generador::Crear($placa, $pines);
+        } catch (InvalidArgumentException $e) {
+            return self::Fallo($resultado, [['tipo' => 'generacion', 'linea' => 0, 'columna' => 0, 'mensaje' => $e->getMessage()]]);
+        }
+
+        $resultado['placa'] = $generador->getPerfil()->id;
         $resultado['extension'] = $generador->Extension();
 
         try {
@@ -171,6 +181,7 @@ class Compilador
         }
 
         $resultado['conexiones'] = $generador->getConexiones();
+        $resultado['wokwi'] = DiagramaWokwi::Crear($resultado['conexiones'], $generador->getPerfil());
         $resultado['aceptado'] = true;
 
         /* El pin de cada dispositivo también en la tabla de símbolos. */

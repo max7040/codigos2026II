@@ -3,9 +3,11 @@
 /* ============================================================
  * GENERADOR DE CODIGO FINAL: CODIGO INTERMEDIO -> PYTHON (.py)
  *
- * Segundo destino del compilador: una Raspberry Pi. Traduce el
- * MISMO código intermedio que usa GeneradorArduino a Python con
- * la biblioteca gpiozero (incluida en Raspberry Pi OS).
+ * Segundo lenguaje de salida, para las placas cuyo perfil dice
+ * "generador": "python" (la Raspberry Pi). Traduce el MISMO código
+ * intermedio que usa GeneradorArduino a Python con la biblioteca
+ * gpiozero (incluida en Raspberry Pi OS). Los pines los asigna y
+ * valida la clase base Generador, a partir del perfil.
  *
  *   código intermedio              Python generado
  *   t1 = leer temperatura[A101]    t1 = temperatura_A101.valor
@@ -19,15 +21,15 @@
  * bloque por etiqueta; saltar es cambiar 'bloque' y continuar.
  * Los procedimientos sin saltos se escriben tal cual.
  *
- * Correspondencia de dispositivos (pines con numeración BCM):
+ * Correspondencia de dispositivos:
  *
  *   luz         LED                 (salida digital)
  *   ventilador  PWMOutputDevice     (velocidad 0..5 -> 0..1)
  *   camara      LED                 (indicador)
  *   puerta      AngularServo        (abrir = 90°, cerrar = 0°)
- *   sensor      número -> MCP3008   (la Raspberry Pi no tiene
- *                                    entradas analógicas: se usa
- *                                    un conversor; 'pin' = canal)
+ *   sensor      número -> conversor del perfil, p. ej. MCP3008
+ *                                   (la Raspberry Pi no tiene entradas
+ *                                    analógicas; 'pin' = canal)
  *               texto  -> DigitalInputDevice (botón, PIR...)
  *
  * Cómo se ejecuta el programa generado:
@@ -43,100 +45,15 @@ require_once __DIR__ . '/Generador.php';
 
 class GeneradorPython extends Generador
 {
-    /* GPIO (BCM) que se asignan si el archivo de pines no los indica. */
-    private const PINES_SALIDA = [17, 27, 22, 5, 6, 13, 19, 26, 12, 16, 20, 21];
-    private const PINES_DIGITALES = [23, 24, 25, 4, 18];
-
-    /* Canales del conversor MCP3008 para los sensores numéricos. */
-    private const CANALES = [0, 1, 2, 3, 4, 5, 6, 7];
-
-    /* GPIO que usa el bus SPI del MCP3008. */
-    private const SPI = [8, 9, 10, 11];
-
     /* Clase de gpiozero que necesita cada tipo de dispositivo. */
     private const CLASES = [
         'luz' => 'LED',
         'camara' => 'LED',
         'ventilador' => 'PWMOutputDevice',
         'puerta' => 'AngularServo',
-        'sensor_numero' => 'MCP3008',
+        'sensor_numero' => null,   // el conversor del perfil (MCP3008)
         'sensor_texto' => 'DigitalInputDevice'
     ];
-
-
-    public function Extension(): string
-    {
-        return 'py';
-    }
-
-
-    public function Placa(): string
-    {
-        return 'Raspberry Pi';
-    }
-
-
-    private static function EsAnalogico(array $d): bool
-    {
-        return $d['tipo'] === SENSOR && $d['lectura'] === 'analogico';
-    }
-
-
-    protected function PinesLibres(array $d): array
-    {
-        return match (true) {
-            $d['tipo'] !== SENSOR => self::PINES_SALIDA,
-            self::EsAnalogico($d) => self::CANALES,
-            default => self::PINES_DIGITALES
-        };
-    }
-
-
-    protected function PinInvalido(array $d, int $pin): ?string
-    {
-        if (self::EsAnalogico($d)) {
-            return in_array($pin, self::CANALES, true)
-                ? null
-                : "'{$this->Descripcion($d)}' se lee con el MCP3008: su pin es un canal de 0 a 7.";
-        }
-
-        if ($pin < 2 || $pin > 27) {
-            return "el pin de '{$this->Descripcion($d)}' no es valido (la Raspberry Pi usa GPIO 2 a 27).";
-        }
-
-        if (in_array($pin, self::SPI, true)) {
-            return "el GPIO $pin lo usa el conversor MCP3008 (SPI); elija otro para '{$this->Descripcion($d)}'.";
-        }
-
-        return null;
-    }
-
-
-    protected function ClavePin(array $d, int $pin): string
-    {
-        return self::EsAnalogico($d) ? "canal $pin" : "gpio $pin";
-    }
-
-
-    protected function TextoPin(array $d): string
-    {
-        return self::EsAnalogico($d) ? "CH{$d['pin']}" : "GPIO{$d['pin']}";
-    }
-
-
-    protected function Conexion(array $d): string
-    {
-        return match ($d['tipo']) {
-            LUZ, CAMARA => 'LED + resistencia 220 ohm a GND',
-            VENTILADOR => 'PWM: LED (brillo = velocidad) o motor con transistor',
-            PUERTA => 'servo: senal al pin, V+ a 5V, GND a GND',
-            SENSOR => match ($d['lectura']) {
-                'analogico' => "MCP3008: potenciometro entre 3V3 y GND (0..1 -> {$d['rango'][0]}..{$d['rango'][1]})",
-                'digital' => "digital: boton a 3V3 (alto = {$d['valores'][1]}, bajo = {$d['valores'][0]})",
-                default => 'sin conexion (cambia solo con asignaciones)'
-            }
-        };
-    }
 
 
     /* ============================================================
@@ -148,6 +65,19 @@ class GeneradorPython extends Generador
     {
         $tipos = $this->TiposUsados();
         $archivo = preg_replace('/\.domus$/', '', $origen) . '.py';
+        $conversor = $this->perfil->Conversor();
+
+        /* gpiozero no lee entradas analógicas de la placa: necesita un conversor (MCP3008...). */
+        foreach ($this->dispositivos as $d) {
+            if ($d['tipo'] === SENSOR && $d['lectura'] === 'analogico' && $conversor === null) {
+                throw new ErrorGeneracion(
+                    $d['simbolo']->linea,
+                    $d['simbolo']->columna,
+                    "el sensor numerico '{$d['nombre']}' necesita un conversor analogico: agregue \"analogico\": "
+                    . "{\"conversor\": \"MCP3008\", \"canales\": 8} al perfil de la placa {$this->perfil->Corto()}."
+                );
+            }
+        }
 
         $c = [];
         $c[] = '#!/usr/bin/env python3';
@@ -155,11 +85,11 @@ class GeneradorPython extends Generador
         $c[] = 'Generado por el compilador DOMUS a partir de ' . self::Docstring($origen);
         $c[] = 'No lo edite a mano: modifique el .domus y vuelva a compilar.';
         $c[] = '';
-        $c[] = 'Placa: Raspberry Pi (pines con numeracion BCM).';
+        $c[] = 'Placa: ' . self::Docstring($this->perfil->Nombre()) . '.';
         $c[] = 'Requiere gpiozero, incluida en Raspberry Pi OS (si falta: sudo apt install python3-gpiozero).';
 
         if (in_array('sensor_numero', $tipos, true)) {
-            $c[] = 'Los sensores numericos se leen con un conversor MCP3008 conectado por SPI';
+            $c[] = "Los sensores numericos se leen con un conversor $conversor conectado por SPI";
             $c[] = '(active SPI con: sudo raspi-config > Interface Options > SPI).';
         }
 
@@ -177,7 +107,7 @@ class GeneradorPython extends Generador
         $c[] = '';
         $c[] = 'import time';
 
-        $clases = array_unique(array_map(fn (string $t): string => self::CLASES[$t], $tipos));
+        $clases = array_unique(array_map(fn (string $t): string => self::CLASES[$t] ?? $conversor, $tipos));
         sort($clases);
 
         if ($clases !== []) {
@@ -684,6 +614,7 @@ class SensorTexto(Dispositivo):
 PY;
         }
 
-        return $codigo;
+        /* El conversor analógico es el que dice el perfil de la placa. */
+        return str_replace('MCP3008', $this->perfil->Conversor() ?? 'MCP3008', $codigo);
     }
 }

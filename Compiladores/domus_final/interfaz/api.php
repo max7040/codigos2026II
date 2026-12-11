@@ -3,9 +3,10 @@
 /* ============================================================
  * API DE LA INTERFAZ WEB
  *
- *   POST api.php   {codigo, pines, nombre, optimizar, destino}  ->  resultado de cada fase (JSON)
+ *   POST api.php   {codigo, pines, nombre, optimizar, placa}  ->  resultado de cada fase (JSON)
+ *   GET  api.php?placas                                        ->  placas disponibles (placas/*.json)
  *
- *   destino: 'esp32' (C++, .ino) o 'raspberry' (Python, .py)
+ *   placa: 'esp32', 'uno' (C++, .ino) o 'raspberry' (Python, .py)
  *
  * Todo el trabajo lo hace compilador/Compilador.php; este
  * archivo solo recibe el programa y devuelve el resultado.
@@ -26,6 +27,10 @@ function Responder(array $datos, int $estado = 200): never
     exit;
 }
 
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['placas'])) {
+    Responder(array_values(array_map(fn (PerfilPlaca $p): array => $p->ComoArreglo(), PerfilPlaca::Disponibles())));
+}
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     Responder(['error' => 'Use POST'], 405);
@@ -56,14 +61,15 @@ if ($textoPines !== '') {
     }
 }
 
-$destino = (string)($entrada['destino'] ?? 'esp32');
+/* Solo las placas de la carpeta placas/ (no rutas de archivos). */
+$placa = (string)($entrada['placa'] ?? 'esp32');
 
-if (!isset(Generador::DESTINOS[$destino])) {
-    Responder(['error' => "Destino desconocido: $destino"], 400);
+if (!isset(PerfilPlaca::Disponibles()[$placa])) {
+    Responder(['error' => "Placa desconocida: $placa"], 400);
 }
 
 $inicio = microtime(true);
-$resultado = Compilador::Compilar($codigo, $pines, "$nombre.domus", ($entrada['optimizar'] ?? true) !== false, $destino);
+$resultado = Compilador::Compilar($codigo, $pines, "$nombre.domus", ($entrada['optimizar'] ?? true) !== false, $placa);
 $resultado['milisegundos'] = round((microtime(true) - $inicio) * 1000, 1);
 
 unset($resultado['programa']);   // objetos PHP: solo para la consola

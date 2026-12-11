@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DOMUS · Compilador para casas inteligentes</title>
-  <link rel="stylesheet" href="estilo.css?v=14">
+  <link rel="stylesheet" href="estilo.css?v=17">
 </head>
 <body>
 
@@ -16,7 +16,7 @@
     </div>
     <div>
       <h1>DOMUS</h1>
-      <p>Compilador de domótica para ESP32 y Raspberry Pi</p>
+      <p>Compilador de domótica para casas inteligentes</p>
     </div>
   </div>
 
@@ -37,6 +37,14 @@
       <input id="archivo" type="file" accept=".domus,.txt" hidden>
     </div>
     <div class="grupo">
+      <button class="boton" id="ejemplos" title="Programas de ejemplo, correctos y con errores">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <span>Ejemplos</span>
+      </button>
+      <button class="boton" id="manual" title="Manual de usuario">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg>
+        <span>Manual</span>
+      </button>
       <button class="boton" id="referencia" title="Referencia del lenguaje (F1)">
         <svg viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20v3H6.5"/></svg>
         <span>Referencia</span>
@@ -44,8 +52,8 @@
       <label class="boton selector-placa" title="Placa para la que se genera el programa">
         <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
         <select id="destino" aria-label="Placa de destino">
+          <!-- se llena con los perfiles de placas/ (api.php?placas) -->
           <option value="esp32">ESP32 · C++</option>
-          <option value="raspberry">Raspberry Pi · Python</option>
         </select>
       </label>
       <button class="boton principal" id="compilar" title="Compilar (Ctrl + Enter)">
@@ -84,6 +92,11 @@
       <label class="interruptor" title="Compilar automáticamente mientras escribe">
         <input type="checkbox" id="auto" checked><span class="pista"></span> Compilar al escribir
       </label>
+    </div>
+
+    <div class="nota-ejemplo" id="nota-ejemplo" hidden>
+      <div><b id="nota-titulo"></b><p id="nota-texto"></p><p id="nota-solucion"></p></div>
+      <button class="cerrar" id="cerrar-nota" aria-label="Cerrar la nota">✕</button>
     </div>
 
     <div class="editor">
@@ -127,6 +140,21 @@
       <p class="ayuda" id="ayuda-conexiones">Qué conectar en cada pin del ESP32 (DevKit de 30 pines). Los pines salen de la pestaña <b>Pines</b> o se asignan solos.</p>
       <div id="placa" class="placa"></div>
       <div id="tabla-conexiones"></div>
+      <section id="wokwi" class="wokwi" hidden>
+        <h3>Probar sin la placa, en Wokwi</h3>
+        <p class="ayuda">Wokwi simula la placa y los componentes en el navegador. Abra un proyecto nuevo y
+          reemplace el contenido de cada pestaña con lo que copia cada botón; después pulse ▶.
+          Los LED son las luces y el ventilador, el potenciómetro es el sensor numérico (gírelo)
+          y el interruptor es el sensor de texto (deslícelo).</p>
+        <div class="wokwi-botones">
+          <a class="boton principal" id="wokwi-abrir" target="_blank" rel="noopener">1. Abrir Wokwi</a>
+          <button class="boton" data-wokwi="codigo">2. Copiar sketch.ino</button>
+          <button class="boton" data-wokwi="diagrama">3. Copiar diagram.json</button>
+          <button class="boton" data-wokwi="bibliotecas" id="wokwi-bibliotecas">4. Copiar libraries.txt</button>
+        </div>
+        <p class="ayuda" id="wokwi-nota-bibliotecas">libraries.txt no existe en un proyecto nuevo: créelo con la flecha ▾ junto a las
+          pestañas (<i>New file…</i>) o agregue la biblioteca en <i>Library Manager</i>.</p>
+      </section>
     </div>
 
     <div class="pagina" id="pagina-tokens">
@@ -251,9 +279,160 @@
   <div class="dialogo-cuerpo" id="contenido-referencia"></div>
 </dialog>
 
+<!-- ============ manual de usuario ============ -->
+<dialog id="dialogo-manual" class="dialogo dialogo-ancho">
+  <div class="dialogo-cabecera">
+    <h2>Manual de usuario</h2>
+    <button class="cerrar" id="cerrar-manual" aria-label="Cerrar">✕</button>
+  </div>
+  <div class="manual">
+    <nav class="manual-indice" id="manual-indice"></nav>
+    <div class="manual-texto" id="manual-texto">
+
+      <section id="m-que-es">
+        <h3>1. Qué es DOMUS</h3>
+        <p>DOMUS es un lenguaje para describir una casa o un edificio (pisos, espacios y dispositivos) y
+          programar lo que hacen sus dispositivos. Esta página es su <b>compilador</b>: lee el programa, lo
+          revisa en 7 fases y genera el programa que se carga en la placa:</p>
+        <ul>
+          <li><b>ESP32</b> o <b>Arduino Uno</b>: un programa en C++ (<code>.ino</code>) para el Arduino IDE.</li>
+          <li><b>Raspberry Pi</b>: un programa en Python (<code>.py</code>).</li>
+        </ul>
+        <p>El mismo programa DOMUS sirve para las tres placas: solo se cambia la placa en el selector.</p>
+      </section>
+
+      <section id="m-pantalla">
+        <h3>2. La pantalla</h3>
+        <table class="tabla-manual"><tbody>
+          <tr><td>Barra superior</td><td>Nuevo, Abrir y Guardar archivos <code>.domus</code>; Ejemplos; Manual; Referencia del lenguaje; selector de placa; Compilar; Descargar el programa para la placa.</td></tr>
+          <tr><td>Fases (1 a 7)</td><td>El recorrido del compilador. Verde: la fase pasó. Rojo: ahí está el error. Cada una muestra un dato (tokens, nodos, símbolos, instrucciones…).</td></tr>
+          <tr><td>Editor (izquierda)</td><td>Donde se escribe el programa, con colores y números de línea. Abajo aparecen los errores y advertencias; un clic en uno lleva a su línea.</td></tr>
+          <tr><td>Pestañas (derecha)</td><td>El resultado de cada fase y las herramientas para probar el programa (ver la sección 5).</td></tr>
+        </tbody></table>
+      </section>
+
+      <section id="m-escribir">
+        <h3>3. Escribir un programa</h3>
+        <p>Un programa tiene un <b>edificio</b>, con <b>pisos</b>, <b>espacios</b> y <b>dispositivos</b>, y un bloque
+          <b>controlar</b> con lo que debe hacer:</p>
+        <pre class="manual-codigo">edificio MiCasa {
+    piso 1 {
+        sala Living {
+            luz principal;
+            sensor movimiento = ninguno;
+        }
+    }
+    controlar {
+        cuando movimiento == detectado {
+            encender principal en Living;
+        }
+    }
+}</pre>
+        <ul>
+          <li>Dispositivos: <code>luz</code>, <code>ventilador</code>, <code>camara</code>, <code>puerta</code> y <code>sensor</code>.</li>
+          <li>Acciones: <code>encender</code>/<code>apagar</code>, <code>abrir</code>/<code>cerrar</code>, <code>activar</code>/<code>desactivar</code>, <code>velocidad v = 3;</code>, <code>estado</code>.</li>
+          <li>Decisiones: <code>si … sino si … sino</code> (una vez) y eventos <code>cuando</code> (cada vez que la condición se vuelve verdadera).</li>
+          <li>La ubicación se indica con <code>en</code>: <code>apagar luces en piso2;</code>.</li>
+        </ul>
+        <p>La sintaxis completa, con fragmentos para insertar, está en <b>Referencia</b> (F1). Con
+          <b>Compilar al escribir</b> activado, el programa se revisa mientras se escribe.</p>
+      </section>
+
+      <section id="m-errores">
+        <h3>4. Leer los errores</h3>
+        <p>Cuando algo está mal, la fase correspondiente se pone en rojo y el error aparece debajo del editor con su
+          línea, su columna y una sugerencia. Hay cuatro tipos:</p>
+        <table class="tabla-manual"><tbody>
+          <tr><td>Léxico</td><td>Un carácter o una palabra que no existe en DOMUS: <code>@</code>, un texto sin cerrar, un punto en una ruta.</td></tr>
+          <tr><td>Sintáctico</td><td>Las palabras existen pero están mal ordenadas: falta <code>;</code> o <code>}</code>, <code>=</code> en lugar de <code>==</code>, una acción fuera de <code>controlar</code>.</td></tr>
+          <tr><td>Semántico</td><td>La forma es correcta pero no tiene sentido: un dispositivo que no existe, abrir una luz, comparar un número con un texto.</td></tr>
+          <tr><td>De la placa</td><td>El programa es correcto pero no se puede conectar así: por ejemplo un ventilador en un pin sin PWM.</td></tr>
+        </tbody></table>
+        <p>Las <b>advertencias</b> (en amarillo) no impiden compilar: avisan de un dispositivo sin usar o de una
+          condición que siempre da lo mismo. Para ver un caso de cada uno, abra <b>Ejemplos</b>.</p>
+      </section>
+
+      <section id="m-pestanas">
+        <h3>5. Las pestañas</h3>
+        <table class="tabla-manual"><tbody>
+          <tr><td>Resumen</td><td>Si el programa está listo, qué dispositivos tiene y cuánto ocupa en cada fase.</td></tr>
+          <tr><td>Simulación</td><td>El edificio en 3D (o en plano) ejecutando el programa: ▶ Ejecutar, ⏭ Paso a paso, y los sensores se cambian a mano para disparar los <code>cuando</code>.</td></tr>
+          <tr><td>Conexiones</td><td>Dibujo de la placa con qué conectar en cada pin, la tabla de conexiones y la prueba en Wokwi.</td></tr>
+          <tr><td>Tokens</td><td>Fase 1: las palabras que reconoció el analizador léxico.</td></tr>
+          <tr><td>Sintáctico</td><td>Fase 2: cada paso del autómata de pila (estado, token, pila).</td></tr>
+          <tr><td>AST</td><td>Fase 3: el árbol de sintaxis abstracta.</td></tr>
+          <tr><td>Símbolos</td><td>Fase 4: la tabla de símbolos (tipo, ubicación, usos y pin de cada cosa).</td></tr>
+          <tr><td>Intermedio</td><td>Fases 5 y 6: el código de tres direcciones antes y después de optimizar, y la lista de optimizaciones.</td></tr>
+          <tr><td>Código</td><td>Fase 7: el programa para la placa (C++ o Python), para copiar o descargar.</td></tr>
+          <tr><td>Pines</td><td>Para elegir el pin de cada dispositivo (los que no se indican se asignan solos).</td></tr>
+        </tbody></table>
+      </section>
+
+      <section id="m-placa">
+        <h3>6. Elegir la placa y los pines</h3>
+        <p>El selector de la barra superior cambia la placa. Cada placa tiene un <b>perfil</b> (carpeta
+          <code>placas/</code>) que dice qué pines tiene, para qué sirve cada uno y qué voltaje usa; con él el
+          compilador asigna los pines y revisa los que se eligen a mano.</p>
+        <p>En la pestaña <b>Pines</b> se escribe un JSON con el pin de cada dispositivo; <b>Generar desde el programa</b>
+          escribe la asignación actual para editarla:</p>
+        <pre class="manual-codigo">{
+  "principal": 2,
+  "Living.movimiento": { "pin": 13, "valores": ["ninguno", "detectado"] }
+}</pre>
+        <p>Cada placa guarda sus propios pines.</p>
+      </section>
+
+      <section id="m-probar">
+        <h3>7. Probar el programa</h3>
+        <ol>
+          <li><b>En esta página</b>: pestaña Simulación.</li>
+          <li><b>Sin placa, en Wokwi</b> (ESP32 o Arduino Uno): pestaña Conexiones → <i>Probar sin la placa, en Wokwi</i>.
+            Abra Wokwi, copie <code>sketch.ino</code> y <code>diagram.json</code> (y <code>libraries.txt</code> si hay
+            una puerta) y pulse ▶. Las piezas ya vienen cableadas: LED para luces y ventiladores, potenciómetro para los
+            sensores numéricos, interruptor para los de texto y servo para las puertas.</li>
+          <li><b>En la placa real</b>: <b>Descargar</b>, abrir el <code>.ino</code> en el Arduino IDE (con la biblioteca del
+            servo si hay puertas), conectar como indica Conexiones y subirlo. Las acciones se ven en el monitor serie a
+            115200 baudios. En la Raspberry Pi: <code>python3 programa.py</code>.</li>
+        </ol>
+      </section>
+
+      <section id="m-atajos">
+        <h3>8. Atajos de teclado</h3>
+        <table class="tabla-manual"><tbody>
+          <tr><td>Ctrl + Enter</td><td>Compilar</td></tr>
+          <tr><td>Ctrl + S</td><td>Guardar el archivo .domus</td></tr>
+          <tr><td>Ctrl + O</td><td>Abrir un archivo .domus (también se puede arrastrar al editor)</td></tr>
+          <tr><td>F1</td><td>Referencia del lenguaje</td></tr>
+          <tr><td>Tab</td><td>Sangría en el editor</td></tr>
+        </tbody></table>
+      </section>
+
+      <section id="m-problemas">
+        <h3>9. Problemas frecuentes</h3>
+        <table class="tabla-manual"><tbody>
+          <tr><td>No compila nada</td><td>La página debe abrirse con <code>interfaz.bat</code> (servidor PHP), no con doble clic en el HTML.</td></tr>
+          <tr><td>El error está en otra línea</td><td>Un <code>;</code> o una <code>}</code> que falta se nota en la línea siguiente: revise también la anterior.</td></tr>
+          <tr><td>"no sirve como salida PWM"</td><td>El pin elegido en Pines no tiene esa función en la placa: borre la línea para que se asigne solo.</td></tr>
+          <tr><td>Wokwi: "Servo.h: No such file"</td><td>Falta <code>libraries.txt</code>: use el botón <i>Install</i> que ofrece Wokwi.</td></tr>
+          <tr><td>La placa no hace nada</td><td>Revise el monitor serie (115200 baudios) y que el cable USB sea de datos.</td></tr>
+        </tbody></table>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<!-- ============ ejemplos ============ -->
+<dialog id="dialogo-ejemplos" class="dialogo">
+  <div class="dialogo-cabecera">
+    <h2>Ejemplos: programas correctos y con errores</h2>
+    <button class="cerrar" id="cerrar-ejemplos" aria-label="Cerrar">✕</button>
+  </div>
+  <div class="dialogo-cuerpo" id="lista-ejemplos"></div>
+</dialog>
+
 <div class="avisos" id="avisos" aria-live="polite"></div>
 
-<script src="app.js?v=14"></script>
-<script src="simulador3d.js?v=14"></script>
+<script src="app.js?v=18"></script>
+<script src="simulador3d.js?v=15"></script>
 </body>
 </html>

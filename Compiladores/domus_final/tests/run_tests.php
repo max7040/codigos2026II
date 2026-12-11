@@ -21,11 +21,15 @@
  * 6b. El generador de Python para Raspberry Pi: el mismo codigo
  *    intermedio, otro destino; si hay Python, los .py compilan y
  *    se simulan con tests/raspberry_simulado.
+ * 6c. Perfiles de placa (placas/*.json): el mismo programa para
+ *    ESP32, Arduino Uno y Raspberry Pi; pines por capacidad,
+ *    reservados, perfiles propios y perfiles con errores.
  * 7. El compilador completo: 'controlar' y 'en' se aceptan;
  *    'ejecutar' y las rutas con punto se rechazan.
  * 8. Codigo intermedio (tres direcciones).
  * 9. Optimizador: cada optimizacion y sus advertencias.
  * 10. Recuperacion de errores: se informan todos los errores.
+ * 11. Los ejemplos de la interfaz dan el resultado que explican.
  * ============================================================
  */
 
@@ -580,7 +584,7 @@ foreach ($casosAST as $nombre => $caso) {
  */
 
 /* Las fases 3 a 7: AST, semántico, intermedio, optimización y programa (.ino o .py). */
-function GenerarIno(string $codigo, array $pines = [], bool $optimizar = true, string $destino = 'esp32'): string
+function GenerarIno(string $codigo, array $pines = [], bool $optimizar = true, string|array $placa = 'esp32'): string
 {
     $arbol = ConstruirAST($codigo);
     $semantico = new AnalizadorSemantico(0, 5);
@@ -595,7 +599,7 @@ function GenerarIno(string $codigo, array $pines = [], bool $optimizar = true, s
         $intermedio = (new Optimizador())->Optimizar($intermedio);
     }
 
-    return Generador::Crear($destino, $pines)->Generar($intermedio, $semantico->getTabla(), 'prueba.domus');
+    return Generador::Crear($placa, $pines)->Generar($intermedio, $semantico->getTabla(), 'prueba.domus');
 }
 
 function Registrar(bool $correcto, string $nombre, string $detalle = ''): void
@@ -699,7 +703,7 @@ $erroresIno = [
         'edificio A { piso 1 { s { luz a; luz b; } } }', ['a' => 2, 'b' => 2], 'esta asignado'
     ],
     'pin solo de entrada para una salida' => [
-        'edificio A { piso 1 { s { luz a; } } }', ['a' => 34], 'solo es de entrada'
+        'edificio A { piso 1 { s { luz a; } } }', ['a' => 34], 'no sirve como salida digital'
     ],
     'sensor numerico comparado con texto' => [
         'edificio A { piso 1 { s { sensor t = 3; } } controlar { si t == alto { } } }', [], "semantico: Operando 'alto' no declarado"
@@ -888,7 +892,7 @@ foreach ($casosPy as $nombre => [$codigo, $pines, $esperados]) {
 /* nombre => [código, pines, parte del mensaje de error] */
 $erroresPy = [
     'GPIO del bus SPI' => ['edificio A { piso 1 { s { luz a; } } }', ['a' => 10], 'lo usa el conversor MCP3008'],
-    'GPIO fuera de rango' => ['edificio A { piso 1 { s { luz a; } } }', ['a' => 30], 'GPIO 2 a 27'],
+    'GPIO fuera de rango' => ['edificio A { piso 1 { s { luz a; } } }', ['a' => 30], 'no existe en la placa Raspberry Pi'],
     'canal del MCP3008 inexistente' => ['edificio A { piso 1 { s { sensor t; } } }', ['t' => 9], 'canal de 0 a 7'],
     'GPIO repetido' => ['edificio A { piso 1 { s { luz a; luz b; } } }', ['a' => 17, 'b' => 17], 'esta asignado'],
     'canal y GPIO con el mismo numero no chocan' => ['edificio A { piso 1 { s { luz a; sensor t; } } }', ['a' => 5, 't' => 5], '']
@@ -950,17 +954,168 @@ $enPi = Compilador::Compilar(
     'edificio A { piso 1 { s { luz l; } } controlar { encender l; } }', [], 'casa.domus', true, 'raspberry'
 );
 Probar(
-    $enPi['aceptado'] && $enPi['extension'] === 'py' && $enPi['destino'] === 'raspberry'
+    $enPi['aceptado'] && $enPi['extension'] === 'py' && $enPi['placa'] === 'raspberry'
     && str_contains($enPi['codigo'], "def controlar_A():\n    # linea 1\n    l_s.encender()")
     && ($enPi['conexiones'][0]['pin'] ?? null) === 'GPIO17',
     'py: el compilador genera Python con destino raspberry'
 );
 
-try {
-    Generador::Crear('arduino_uno');
-    Probar(false, 'py: destino desconocido', 'no se detecto');
-} catch (InvalidArgumentException $e) {
-    Probar(str_contains($e->getMessage(), 'esp32 o raspberry'), 'py: destino desconocido', $e->getMessage());
+
+/* ------------------------------------------------------------
+ * 6c. Perfiles de placa (placas/*.json)
+ *
+ *     El hardware esta separado del programa: el mismo .domus
+ *     se compila para cada placa cambiando solo el perfil.
+ * ------------------------------------------------------------
+ */
+
+$disponibles = PerfilPlaca::Disponibles();
+Probar(
+    isset($disponibles['esp32'], $disponibles['raspberry'], $disponibles['uno']) && array_key_first($disponibles) === 'esp32',
+    'placa: se cargan los perfiles de placas/ (' . implode(', ', array_keys($disponibles)) . ')'
+);
+
+$casaCompleta = 'edificio A { piso 1 { s { luz l; ventilador v; puerta p; sensor t = 20; sensor m = ninguno; } } controlar {'
+    . ' cuando t > 30 { encender l; velocidad v = 2; encender v; } cuando m == detectado { abrir p; } } }';
+
+$porPlaca = [];
+foreach (array_keys($disponibles) as $id) {
+    $r = Compilador::Compilar($casaCompleta, [], 'casa.domus', true, $id);
+    $porPlaca[$id] = $r;
+    Probar($r['aceptado'] && $r['placa'] === $id, "placa: el mismo programa compila para '$id'", $r['error']['mensaje'] ?? '');
+}
+
+/* Arduino Uno: mismo generador de C++, otro perfil. */
+$uno = $porPlaca['uno']['codigo'] ?? '';
+$pinesUno = array_column($porPlaca['uno']['conexiones'] ?? [], 'pin', 'nombre');
+$esperados = ['#include <Servo.h>', 'pinMode(s.pin, INPUT); }', 'analogRead(s.pin) / 1023.0', 'Luz l_s = {"l", "s", 2, false};',
+    'Ventilador v_s = {"v", "s", 3, false, 5};', 'Puerta p_s = {"p", "s", 9, false};', 'SensorNumero t_s = {"t", "s", 14, 20, 0, 100};'];
+$faltan = array_filter($esperados, fn (string $t): bool => !str_contains($uno, $t));
+Probar(
+    $faltan === [] && ($pinesUno['t'] ?? null) === 'A0' && !str_contains($uno, 'ESP32'),
+    'placa: Arduino Uno (Servo.h, entrada sin pulldown, ADC de 1023, PWM en 3, A0)',
+    'falta: ' . implode(' | ', $faltan) . ' · pines: ' . json_encode($pinesUno)
+);
+
+/* Wokwi: el circuito (diagram.json) para probar sin la placa. */
+$pinesWokwi = [
+    'esp32' => ['3V3', '5V', 'GND.1', 'GND.2', 'GND.3', 'VP', 'VN', '0', '2', '4', '5', '12', '13', '14', '15', '16', '17', '18', '19',
+        '21', '22', '23', '25', '26', '27', '32', '33', '34', '35'],
+    'uno' => array_merge(array_map('strval', range(0, 13)), ['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'GND.1', 'GND.2', 'GND.3', '5V', 'VIN'])
+];
+
+foreach ($pinesWokwi as $id => $validos) {
+    $w = $porPlaca[$id]['wokwi'] ?? null;
+    $diagrama = json_decode($w['diagrama'] ?? '', true);
+    $problemas = [];
+
+    if (!is_array($diagrama)) {
+        $problemas[] = 'diagram.json no es JSON';
+    } else {
+        $partes = array_column($diagrama['parts'], 'type', 'id');
+
+        foreach ($diagrama['connections'] as [$desde, $hasta]) {
+            foreach ([$desde, $hasta] as $punta) {
+                [$parte, $pin] = explode(':', $punta, 2);
+                if (!isset($partes[$parte])) $problemas[] = "parte inexistente: $punta";
+                if ($parte === 'placa' && !in_array($pin, $validos, true)) $problemas[] = "pin que la placa no tiene: $punta";
+            }
+        }
+
+        foreach (['wokwi-led', 'wokwi-resistor', 'wokwi-servo', 'wokwi-potentiometer', 'wokwi-slide-switch'] as $tipo) {
+            if (!in_array($tipo, $partes, true)) $problemas[] = "falta $tipo";
+        }
+    }
+
+    $biblioteca = $id === 'esp32' ? "ESP32Servo\n" : "Servo\n";
+    Probar(
+        $problemas === [] && ($w['bibliotecas'] ?? '') === $biblioteca && str_starts_with($w['proyecto'] ?? '', 'https://wokwi.com/'),
+        "placa: Wokwi para '$id' (diagram.json con pines validos y libraries.txt)",
+        implode(' | ', $problemas) . ' ' . json_encode($w['bibliotecas'] ?? null)
+    );
+}
+
+Probar(array_key_exists('wokwi', $porPlaca['raspberry']) && $porPlaca['raspberry']['wokwi'] === null, 'placa: Wokwi no tiene la Raspberry Pi (sin diagrama)');
+
+/* El IDE de Arduino escribe los prototipos antes de la primera función: los struct deben ir antes. */
+foreach (['esp32', 'uno'] as $id) {
+    $codigoIno = $porPlaca[$id]['codigo'] ?? '';
+    preg_match_all('/^struct \w+/m', $codigoIno, $structs, PREG_OFFSET_CAPTURE);
+    preg_match('/^\w[\w<>&* ]* \w+\([^;]*\{/m', $codigoIno, $primera, PREG_OFFSET_CAPTURE);
+    $ultimoStruct = max(array_column($structs[0], 1) ?: [PHP_INT_MAX]);
+    Probar(
+        $structs[0] !== [] && isset($primera[0]) && $ultimoStruct < $primera[0][1],
+        "placa: en el .ino de '$id' los struct van antes de la primera funcion (prototipos del IDE de Arduino)",
+        'primera funcion: ' . ($primera[0][0] ?? '?')
+    );
+}
+
+/* nombre => [placa, código, pines, parte del mensaje de error] */
+$erroresPlaca = [
+    'ventilador en un pin sin PWM (Uno)' => ['uno', 'edificio A { piso 1 { s { ventilador v; } } }', ['v' => 2], 'no sirve como salida PWM'],
+    'pin reservado (Uno, TX/RX)' => ['uno', 'edificio A { piso 1 { s { luz l; } } }', ['l' => 0], 'esta reservado'],
+    'pin que no existe (Uno)' => ['uno', 'edificio A { piso 1 { s { luz l; } } }', ['l' => 25], 'no existe'],
+    'conversor externo con C++' => [
+        ['nombre' => 'Placa con MCP3008', 'generador' => 'arduino', 'pines' => ['salida' => [2]], 'analogico' => ['conversor' => 'MCP3008', 'canales' => 8]],
+        'edificio A { piso 1 { s { sensor t; } } controlar { si t > 3 { } } }', [], 'solo sabe usar analogRead'
+    ],
+    'Python sin conversor para un sensor numerico' => [
+        ['nombre' => 'Placa sin ADC', 'generador' => 'python', 'pines' => ['salida' => [2], 'analogico' => [3]]],
+        'edificio A { piso 1 { s { sensor t; } } controlar { si t > 3 { } } }', [], 'necesita un conversor'
+    ],
+    'perfil sin generador' => [['nombre' => 'X', 'pines' => []], 'edificio A { piso 1 { s { luz l; } } }', [], "falta el campo 'generador'"],
+    'capacidad desconocida' => [
+        ['nombre' => 'X', 'generador' => 'arduino', 'pines' => ['motor' => [2]]], 'edificio A { piso 1 { s { luz l; } } }', [], "capacidad 'motor' desconocida"
+    ],
+    'placa inexistente' => ['arduino_mega', 'edificio A { piso 1 { s { luz l; } } }', [], 'desconocida']
+];
+
+foreach ($erroresPlaca as $nombre => [$placa, $codigo, $pines, $mensaje]) {
+    $r = Compilador::Compilar($codigo, $pines, 'casa.domus', true, $placa);
+    Probar(
+        !$r['aceptado'] && $r['fase'] === 'generacion' && str_contains($r['error']['mensaje'] ?? '', $mensaje),
+        "placa: error: $nombre",
+        $r['error']['mensaje'] ?? 'no se detecto el error'
+    );
+}
+
+/* Un perfil propio minimo: solo un pin de salida. */
+$miniPlaca = ['nombre' => 'Placa minima', 'generador' => 'arduino', 'pines' => ['salida' => [7]]];
+$r = Compilador::Compilar('edificio A { piso 1 { s { luz l; } } }', [], 'casa.domus', true, $miniPlaca);
+$r2 = Compilador::Compilar('edificio A { piso 1 { s { luz l; luz k; } } }', [], 'casa.domus', true, $miniPlaca);
+Probar(
+    $r['aceptado'] && ($r['conexiones'][0]['pin'] ?? null) === '7'
+    && !$r2['aceptado'] && str_contains($r2['error']['mensaje'], 'no quedan pines libres'),
+    'placa: perfil propio (un solo pin: se usa y se agota)',
+    ($r['error']['mensaje'] ?? '') . ' / ' . ($r2['error']['mensaje'] ?? '')
+);
+
+/* El .ino del Uno compila con g++ y se simula (el sensor en A0 = pin 14, de 0 a 1023). */
+[$codigoSalida] = Lanzar(['g++', '--version'], 30);
+
+if ($codigoSalida !== 0) {
+    echo "[--]    placa: g++ no esta instalado; se omite la simulacion del Arduino Uno\n";
+} elseif ($uno !== '') {
+    $ino = $carpetaIno . '/uno.ino';
+    $exe = $carpetaIno . '/uno' . (PHP_OS_FAMILY === 'Windows' ? '.exe' : '');
+    file_put_contents($ino, $uno);
+    [$codigoSalida, $salida] = Lanzar([
+        'g++', '-std=c++17', '-Wall', '-Werror', '-I', $simulado, '-x', 'c++', $ino,
+        '-x', 'none', "$simulado/simulador.cpp", '-o', $exe
+    ]);
+
+    if ($codigoSalida !== 0) {
+        Probar(false, 'placa: Arduino Uno compila y se simula', $codigoSalida === null ? 'g++ no termino a tiempo' : substr($salida, 0, 1500));
+    } else {
+        [, $texto] = Lanzar([$exe, '14=0', '14=1023'], 30);
+        $texto = str_replace("\r\n", "\n", $texto);
+        Probar(
+            str_contains($texto, "t (s): = 100") && str_contains($texto, "[pin 2 -> HIGH]\nl (s): encendido")
+            && str_contains($texto, '[pin 3 -> PWM 102]'),
+            'placa: Arduino Uno compila y se simula',
+            $texto
+        );
+    }
 }
 
 array_map('unlink', glob("$carpetaIno/*") ?: []);
@@ -1344,6 +1499,37 @@ Probar(
     && isset($porNombre['dispositivo:principal:sala1']['pin']),
     'simbolos: tipos, usos, ubicacion y pin',
     json_encode(array_keys($porNombre), JSON_UNESCAPED_UNICODE)
+);
+
+/* ------------------------------------------------------------
+ * 11. Los ejemplos de la interfaz (interfaz/ejemplos.json)
+ *     dan el resultado que explican: los correctos compilan,
+ *     cada error aparece en la fase que dice.
+ * ------------------------------------------------------------
+ */
+
+$ejemplosInterfaz = json_decode((string)file_get_contents(__DIR__ . '/../interfaz/ejemplos.json'), true);
+Probar(is_array($ejemplosInterfaz) && count($ejemplosInterfaz) >= 15, 'ejemplos: interfaz/ejemplos.json se lee');
+
+foreach ($ejemplosInterfaz ?: [] as $ejemplo) {
+    $pinesEjemplo = json_decode($ejemplo['pines'] ?? '{}', true) ?: [];
+    $r = Compilador::Compilar($ejemplo['codigo'], $pinesEjemplo, 'ejemplo.domus', true, $ejemplo['placa'] ?? 'esp32');
+    $avisos = implode(' | ', array_column($r['advertencias'], 'mensaje'));
+    $esperada = $ejemplo['espera']['fase'];
+    Probar(
+        $r['fase'] === $esperada && $r['aceptado'] === ($esperada === null)
+        && (!isset($ejemplo['espera']['advertencia']) || str_contains($avisos, $ejemplo['espera']['advertencia']))
+        && ($esperada === null || !isset($ejemplo['solucion']) || $ejemplo['solucion'] !== ''),
+        "ejemplos: {$ejemplo['grupo']} - {$ejemplo['titulo']}",
+        ($r['fase'] ?? 'aceptado') . ': ' . ($r['error']['mensaje'] ?? $avisos)
+    );
+}
+
+$r = Compilador::Compilar('edificio A { piso 1 { s { sensor m = "a"; } } controlar { m = "noche; } }');
+Probar(
+    $r['fase'] === 'lexico' && str_contains($r['error']['mensaje'], '\'"noche; } }\'') && str_contains($r['error']['mensaje'], 'comilla de cierre'),
+    'error lexico: texto sin cerrar muestra lo escrito y pide la comilla',
+    $r['error']['mensaje'] ?? ''
 );
 
 echo "\n" . $ok . ' pruebas correctas, ' . $fallos . " fallidas.\n";

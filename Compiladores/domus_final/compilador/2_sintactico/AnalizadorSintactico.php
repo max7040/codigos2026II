@@ -580,6 +580,10 @@ class AnalizadorSintactico
 
     private function DescribirErrorLexico(Token $token): string
     {
+        if (str_starts_with($token->lexema ?? '', '"')) {
+            return 'El texto no se cerro: falta la comilla de cierre " en la misma linea (por ejemplo: "noche").';
+        }
+
         return $token->lexema === '.'
             ? "DOMUS no usa rutas con punto; indique la ubicacion con 'en' (por ejemplo: encender principal en A101;)."
             : 'Revise que no haya caracteres extranos (solo letras, numeros, comillas y { } ( ) ; = < > !).';

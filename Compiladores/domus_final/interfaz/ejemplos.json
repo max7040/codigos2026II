@@ -1,0 +1,141 @@
+[
+  {
+    "grupo": "Correctos",
+    "titulo": "Casa básica: encender y apagar",
+    "codigo": "// Lo mínimo: un edificio, un piso, una sala y un bloque controlar.\nedificio MiCasa {\n    piso 1 {\n        sala Living {\n            luz principal;\n            luz lampara;\n            ventilador techo;\n        }\n    }\n    controlar {\n        encender principal en Living;\n        encender techo;\n        velocidad techo = 3;\n        apagar lampara;\n        estado luces;\n    }\n}\n",
+    "espera": { "fase": null },
+    "explicacion": "Pasa las 7 fases. En Simulación se ve cada acción en orden; en Código está el programa para la placa y en Conexiones qué conectar en cada pin."
+  },
+  {
+    "grupo": "Correctos",
+    "titulo": "Garaje automático (eventos cuando)",
+    "codigo": "// 'cuando' reacciona cada vez que la condición pasa de falsa a verdadera.\nedificio Casa {\n    piso 1 {\n        sala S1 {\n            luz principal;\n            ventilador v1;\n            sensor temperatura = 20;\n        }\n        garaje G1 {\n            puerta porton;\n            sensor movimiento = ninguno;\n        }\n    }\n    controlar {\n        cerrar porton;\n        cuando temperatura > 30 { encender v1; }\n        cuando movimiento == detectado {\n            encender principal;\n            abrir porton;\n        }\n    }\n}\n",
+    "espera": { "fase": null },
+    "explicacion": "En Simulación cambie el sensor movimiento a 'detectado' o suba la temperatura sobre 30: se disparan los eventos. Es el mismo programa que se probó en Wokwi (pestaña Conexiones)."
+  },
+  {
+    "grupo": "Correctos",
+    "titulo": "Clima: si / sino si / sino",
+    "codigo": "// La decisión se evalúa una vez, al llegar a esa línea.\nedificio Casa {\n    piso 1 {\n        dormitorio D1 {\n            ventilador v1;\n            luz aviso;\n            sensor temperatura = 28;\n            sensor humedad = 50;\n        }\n    }\n    controlar {\n        si temperatura > 30 y (humedad < 40 o humedad > 70) {\n            velocidad v1 = 5;\n            encender v1;\n            encender aviso;\n        } sino si temperatura > 25 {\n            velocidad v1 = 2;\n            encender v1;\n        } sino {\n            apagar v1;\n        }\n    }\n}\n",
+    "espera": { "fase": null },
+    "explicacion": "Con 28 grados entra por 'sino si': ventilador a velocidad 2. En la pestaña Intermedio se ve cómo la condición se convierte en saltos (si_falso, ir, etiquetas)."
+  },
+  {
+    "grupo": "Correctos",
+    "titulo": "Edificio de dos pisos (grupos y 'en')",
+    "codigo": "// Los grupos (todo, luces, ventiladores, camaras, puertas, sensores)\n// actúan sobre un espacio o un piso completo.\nedificio Oficina {\n    piso 1 {\n        recepcion R {\n            luz principal;\n            camara c1;\n            puerta entrada;\n        }\n    }\n    piso 2 {\n        sala A {\n            luz principal;\n            ventilador v1;\n        }\n        sala B {\n            luz principal;\n            ventilador v2;\n        }\n    }\n    controlar {\n        encender principal en R;\n        activar c1;\n        abrir entrada;\n        encender luces en piso2;\n        encender ventiladores en piso2;\n        apagar todo en B;\n    }\n}\n",
+    "espera": { "fase": null },
+    "explicacion": "Hay tres luces llamadas 'principal': se distinguen con 'en'. En Símbolos se ve la tabla con el piso y el espacio de cada una."
+  },
+  {
+    "grupo": "Correctos",
+    "titulo": "Con advertencias (el optimizador mejora el código)",
+    "codigo": "// Compila, pero el compilador avisa y simplifica.\nedificio Casa {\n    piso 1 {\n        sala S {\n            luz l;\n            luz sobra;\n        }\n    }\n    controlar {\n        si 5 > 3 {\n            encender l;\n        } sino {\n            apagar l;\n        }\n        encender l;\n    }\n}\n",
+    "espera": { "fase": null, "advertencia": "siempre es verdadera" },
+    "explicacion": "Dos advertencias: '5 > 3' siempre es verdadera (el 'sino' nunca se ejecuta) y la luz 'sobra' se declara pero no se usa. En la pestaña Intermedio (antes y después) se ve cómo el compilador quita la comparación y el 'sino', y junta los dos 'encender l' en uno."
+  },
+
+  {
+    "grupo": "Errores léxicos",
+    "titulo": "Carácter que no pertenece al lenguaje",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            luz principal;\n        }\n    }\n    controlar {\n        encender principal @ S;\n    }\n}\n",
+    "espera": { "fase": "lexico" },
+    "explicacion": "El analizador léxico no reconoce '@': no es letra, número ni símbolo de DOMUS.",
+    "solucion": "Para indicar dónde está un dispositivo se usa la palabra 'en': encender principal en S;"
+  },
+  {
+    "grupo": "Errores léxicos",
+    "titulo": "Texto sin cerrar",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            sensor modo = \"normal\";\n        }\n    }\n    controlar {\n        modo = \"noche;\n    }\n}\n",
+    "espera": { "fase": "lexico" },
+    "explicacion": "Una cadena empieza con comillas y debe terminar con comillas en la misma línea.",
+    "solucion": "Cerrar las comillas: modo = \"noche\";"
+  },
+  {
+    "grupo": "Errores léxicos",
+    "titulo": "Ruta con puntos",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            luz principal;\n        }\n    }\n    controlar {\n        encender S.principal;\n    }\n}\n",
+    "espera": { "fase": "lexico" },
+    "explicacion": "DOMUS no usa puntos para las ubicaciones: el punto solo puede ir dentro de un número (22.5).",
+    "solucion": "encender principal en S;"
+  },
+
+  {
+    "grupo": "Errores sintácticos",
+    "titulo": "Falta el punto y coma",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            luz principal\n            luz lampara;\n        }\n    }\n    controlar {\n        encender principal;\n    }\n}\n",
+    "espera": { "fase": "sintactico" },
+    "explicacion": "Cada declaración e instrucción termina en ';'. El autómata esperaba ';' y encontró la palabra 'luz' de la línea siguiente, por eso el error se marca ahí.",
+    "solucion": "luz principal;"
+  },
+  {
+    "grupo": "Errores sintácticos",
+    "titulo": "'=' en lugar de '==' en una condición",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            luz principal;\n            sensor movimiento = ninguno;\n        }\n    }\n    controlar {\n        si movimiento = detectado {\n            encender principal;\n        }\n    }\n}\n",
+    "espera": { "fase": "sintactico" },
+    "explicacion": "'=' asigna un valor; para comparar se usa '=='. Dentro de una condición la gramática solo acepta operadores de comparación.",
+    "solucion": "si movimiento == detectado { ... }"
+  },
+  {
+    "grupo": "Errores sintácticos",
+    "titulo": "Falta cerrar una llave",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            luz principal;\n        }\n    controlar {\n        encender principal;\n    }\n}\n",
+    "espera": { "fase": "sintactico" },
+    "explicacion": "Falta la '}' que cierra el piso 1, así que 'controlar' quedó dentro del piso, donde solo puede haber espacios.",
+    "solucion": "Agregar '}' después de la sala, antes de controlar."
+  },
+  {
+    "grupo": "Errores sintácticos",
+    "titulo": "Instrucción fuera de controlar",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            luz principal;\n            encender principal;\n        }\n    }\n}\n",
+    "espera": { "fase": "sintactico" },
+    "explicacion": "En los pisos y espacios solo se declaran cosas. Las acciones van en el bloque controlar.",
+    "solucion": "Mover 'encender principal;' a un bloque controlar { ... } del edificio."
+  },
+
+  {
+    "grupo": "Errores semánticos",
+    "titulo": "Dispositivo o ubicación que no existe",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            luz principal;\n        }\n    }\n    controlar {\n        encender principal en Cocina;\n        apagar lampara;\n    }\n}\n",
+    "espera": { "fase": "semantico" },
+    "explicacion": "La sintaxis está bien, pero la tabla de símbolos no tiene 'Cocina' ni 'lampara'. El compilador informa los dos errores, no solo el primero.",
+    "solucion": "Declarar la sala Cocina y la luz lampara, o corregir los nombres."
+  },
+  {
+    "grupo": "Errores semánticos",
+    "titulo": "Acción que el dispositivo no tiene",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            luz principal;\n            ventilador v1;\n        }\n    }\n    controlar {\n        abrir principal;\n        velocidad v1 = 8;\n    }\n}\n",
+    "espera": { "fase": "semantico" },
+    "explicacion": "Una luz no se abre (eso es de una puerta) y la velocidad de un ventilador va de 0 a 5.",
+    "solucion": "encender principal; y velocidad v1 = 5;"
+  },
+  {
+    "grupo": "Errores semánticos",
+    "titulo": "Tipos incompatibles",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            ventilador v1;\n            sensor temperatura = 22;\n            sensor modo = \"normal\";\n        }\n    }\n    controlar {\n        si temperatura == modo {\n            encender v1;\n        }\n        temperatura = \"alta\";\n    }\n}\n",
+    "espera": { "fase": "semantico" },
+    "explicacion": "temperatura es un sensor numérico (su valor inicial es 22) y modo es de texto: no se pueden comparar ni asignar entre sí.",
+    "solucion": "Comparar cada sensor con un valor de su tipo: si temperatura > 25 { ... } y modo == \"noche\"."
+  },
+
+  {
+    "grupo": "Errores de la placa",
+    "titulo": "Ventilador en un pin sin PWM (Arduino Uno)",
+    "placa": "uno",
+    "pines": "{\n  \"v1\": 2\n}\n",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            ventilador v1;\n        }\n    }\n    controlar {\n        velocidad v1 = 3;\n        encender v1;\n    }\n}\n",
+    "espera": { "fase": "generacion" },
+    "explicacion": "El programa es correcto, pero el archivo de pines (pestaña Pines) pone el ventilador en el pin 2, y el perfil del Uno dice que el pin 2 no tiene PWM: no podría regular la velocidad.",
+    "solucion": "Usar un pin PWM (3, 5, 6, 9, 10, 11) o borrar la línea y dejar que el compilador elija."
+  },
+  {
+    "grupo": "Errores de la placa",
+    "titulo": "Luz en un pin que solo es de entrada (ESP32)",
+    "placa": "esp32",
+    "pines": "{\n  \"principal\": 34\n}\n",
+    "codigo": "edificio Casa {\n    piso 1 {\n        sala S {\n            luz principal;\n        }\n    }\n    controlar {\n        encender principal;\n    }\n}\n",
+    "espera": { "fase": "generacion" },
+    "explicacion": "En el ESP32 los pines 34 a 39 solo leen (entrada analógica): no pueden encender un LED.",
+    "solucion": "Usar una salida, por ejemplo el pin 2, o dejar que el compilador asigne el pin."
+  }
+]

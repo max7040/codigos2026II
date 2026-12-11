@@ -1,0 +1,36 @@
+{
+    "nombre": "Raspberry Pi (conector de 40 pines)",
+    "corto": "Raspberry Pi",
+    "generador": "python",
+    "voltaje": 3.3,
+    "descripcion": "Qué conectar en cada GPIO de la Raspberry Pi (numeración BCM, conector de 40 pines). Los sensores numéricos van a un canal (CH) del conversor MCP3008.",
+    "prefijo": "GPIO",
+    "pines": {
+        "salida":  [17, 27, 22, 5, 6, 13, 19, 26, 12, 16, 20, 21, 23, 24, 25, 4, 18, 7, 14, 15, 2, 3],
+        "pwm":     [17, 27, 22, 5, 6, 13, 19, 26, 12, 16, 20, 21, 23, 24, 25, 4, 18, 7, 14, 15, 2, 3],
+        "servo":   [17, 27, 22, 5, 6, 13, 19, 26, 12, 16, 20, 21, 23, 24, 25, 4, 18, 7, 14, 15, 2, 3],
+        "entrada": [23, 24, 25, 4, 18, 17, 27, 22, 5, 6, 13, 19, 26, 12, 16, 20, 21, 7, 14, 15]
+    },
+    "reservados": {
+        "0": "ID_SD: memoria de identificacion de la placa",
+        "1": "ID_SC: memoria de identificacion de la placa",
+        "8": "lo usa el conversor MCP3008 (SPI, CE0)",
+        "9": "lo usa el conversor MCP3008 (SPI, MISO)",
+        "10": "lo usa el conversor MCP3008 (SPI, MOSI)",
+        "11": "lo usa el conversor MCP3008 (SPI, SCLK)"
+    },
+    "analogico": { "conversor": "MCP3008", "canales": 8 },
+    "entrada": "pulldown",
+    "dibujo": {
+        "titulo": "Raspberry Pi",
+        "subtitulo": "GPIO (BCM)",
+        "color": "#2a0f1c",
+        "borde": "#4a1d32",
+        "izquierda": ["3V3", ["GPIO2", 2], ["GPIO3", 3], ["GPIO4", 4], "GND", ["GPIO17", 17], ["GPIO27", 27], ["GPIO22", 22], "3V3",
+                      ["GPIO10", 10], ["GPIO9", 9], ["GPIO11", 11], "GND", "ID_SD", ["GPIO5", 5], ["GPIO6", 6], ["GPIO13", 13],
+                      ["GPIO19", 19], ["GPIO26", 26], "GND"],
+        "derecha": ["5V", "5V", "GND", ["GPIO14", 14], ["GPIO15", 15], ["GPIO18", 18], "GND", ["GPIO23", 23], ["GPIO24", 24], "GND",
+                    ["GPIO25", 25], ["GPIO8", 8], ["GPIO7", 7], "ID_SC", "GND", ["GPIO12", 12], "GND", ["GPIO16", 16], ["GPIO20", 20],
+                    ["GPIO21", 21]]
+    }
+}

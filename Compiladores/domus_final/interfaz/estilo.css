@@ -1233,3 +1233,57 @@ td.normal { font-family: inherit; white-space: normal; color: var(--tenue); }
 }
 .selector-placa select option { background: var(--superficie-2); color: inherit; }
 .selector-placa:focus-within { border-color: var(--acento); }
+
+/* Wokwi */
+.wokwi { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--borde); border-radius: 10px; background: var(--superficie-2); }
+.wokwi h3 { margin: 0 0 6px; font-size: 14px; }
+.wokwi-botones { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.wokwi-botones a.boton { text-decoration: none; }
+.wokwi [hidden] { display: none; }
+
+/* ---------------- ejemplos y manual ---------------- */
+
+.nota-ejemplo {
+  display: flex; gap: 10px; align-items: flex-start;
+  margin: 0 12px 8px; padding: 10px 12px;
+  border: 1px solid var(--borde-fuerte); border-left: 4px solid var(--acento);
+  border-radius: 8px; background: var(--superficie-2); font-size: 12.5px;
+}
+.nota-ejemplo[hidden] { display: none; }
+.nota-ejemplo > div { flex: 1; }
+.nota-ejemplo p { margin: 4px 0 0; color: var(--tenue); }
+.nota-ejemplo #nota-solucion { color: var(--texto); }
+.nota-ejemplo.ok { border-left-color: var(--exito); }
+.nota-ejemplo.lexico, .nota-ejemplo.sintactico, .nota-ejemplo.semantico, .nota-ejemplo.placa { border-left-color: var(--error); }
+
+.grupo-ejemplos h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 14px; }
+.marca-ejemplo { width: 10px; height: 10px; border-radius: 50%; background: var(--acento); }
+.marca-ejemplo.ok { background: var(--exito); }
+.marca-ejemplo.lexico { background: #f59e0b; }
+.marca-ejemplo.sintactico { background: #fb923c; }
+.marca-ejemplo.semantico { background: var(--error); }
+.marca-ejemplo.placa { background: #c084fc; }
+.tarjetas-ejemplos { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.tarjeta-ejemplo {
+  display: grid; gap: 4px; align-content: start; text-align: left; padding: 10px 12px; cursor: pointer;
+  border: 1px solid var(--borde); border-radius: 9px; background: var(--superficie-2); color: var(--texto); font: inherit;
+}
+.tarjeta-ejemplo:hover { border-color: var(--acento); background: var(--superficie-3); }
+.tarjeta-ejemplo b { font-size: 13px; }
+.tarjeta-ejemplo span { color: var(--tenue); font-size: 12px; line-height: 1.4; }
+.tarjeta-ejemplo small { color: var(--acento); font-size: 11.5px; }
+
+.dialogo-ancho { width: min(1040px, 95vw); }
+.manual { display: grid; grid-template-columns: 210px 1fr; min-height: 0; overflow: hidden; }
+.manual-indice { display: grid; align-content: start; gap: 2px; padding: 14px 10px; border-right: 1px solid var(--borde); overflow: auto; }
+.manual-indice a { padding: 6px 10px; border-radius: 6px; color: var(--tenue); text-decoration: none; font-size: 13px; }
+.manual-indice a:hover { background: var(--superficie-2); color: var(--texto); }
+.manual-texto { overflow: auto; padding: 6px 24px 24px; font-size: 13.5px; line-height: 1.6; }
+.manual-texto h3 { margin: 18px 0 6px; font-size: 15px; }
+.manual-texto p, .manual-texto li { color: var(--texto); }
+.manual-texto ul, .manual-texto ol { padding-left: 20px; }
+.manual-codigo { margin: 8px 0; padding: 12px 14px; border: 1px solid var(--borde); border-radius: 9px; background: var(--fondo); font: 12.5px/1.6 var(--mono); overflow: auto; }
+.tabla-manual { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.tabla-manual td { padding: 6px 10px; border-bottom: 1px solid var(--borde); vertical-align: top; font-family: inherit; white-space: normal; }
+.tabla-manual td:first-child { width: 170px; color: var(--acento); font-weight: 600; }
+@media (max-width: 760px) { .manual { grid-template-columns: 1fr; } .manual-indice { display: none; } }

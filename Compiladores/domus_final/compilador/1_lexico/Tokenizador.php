@@ -27,6 +27,9 @@ class Tokenizador
 
     private int $columna = 1;
 
+    /* Lo leído de una cadena que no se cerró (para el mensaje de error). */
+    private string $cadenaIncompleta = '';
+
     private TablaLexica $tablaLexica;
 
 
@@ -215,12 +218,14 @@ class Tokenizador
             /*
              * Si no se encontró la comilla final
              * (antes del salto de línea).
+             * El lexema es lo que se alcanzó a leer, con su comilla:
+             * así el mensaje de error lo muestra.
              */
             if ($lexema === null) {
 
                 return new Token(
                     ERROR,
-                    null,
+                    '"' . $this->cadenaIncompleta,
                     $lineaInicial,
                     $columnaInicial
                 );
@@ -557,6 +562,7 @@ class Tokenizador
              */
             if ($caracter === "\n") {
 
+                $this->cadenaIncompleta = $lexema;
                 return null;
             }
 
@@ -572,6 +578,7 @@ class Tokenizador
          * Se llegó al final del código
          * sin encontrar la comilla final.
          */
+        $this->cadenaIncompleta = $lexema;
         return null;
     }
 

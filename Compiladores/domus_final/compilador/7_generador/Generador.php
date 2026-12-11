@@ -4,24 +4,27 @@
  * GENERADOR DE CODIGO FINAL: LA PARTE COMUN A TODAS LAS PLACAS
  *
  * Las fases 1 a 6 no saben nada de placas: hablan de luces,
- * sensores y espacios. Solo esta fase depende del destino.
- * Por eso hay una clase base con lo que comparten todos los
- * destinos y una subclase por destino:
+ * sensores y espacios. Solo esta fase depende del destino, y
+ * lo hace en dos partes separadas:
  *
- *   Generador              dispositivos, tipo de cada sensor,
- *   (esta clase)           asignación de pines, tabla de conexiones
- *     ├── GeneradorArduino   ESP32       -> C++ (.ino)
- *     └── GeneradorPython    Raspberry Pi -> Python (.py, gpiozero)
+ *   EL HARDWARE   un perfil de placa (placas/*.json, PerfilPlaca):
+ *                 qué pines hay, para qué sirve cada uno, voltaje...
+ *                 Esta clase lo usa para asignar y validar los pines.
  *
- * Cada subclase indica qué pines tiene su placa y escribe el
- * programa en su lenguaje a partir del MISMO código intermedio.
- * Para agregar otra placa basta otra subclase y una línea en
- * Generador::Crear().
+ *   EL LENGUAJE   una subclase por lenguaje de salida:
+ *                   GeneradorArduino   C++ (.ino)     ESP32, Arduino Uno...
+ *                   GeneradorPython    Python (.py)   Raspberry Pi
+ *
+ * Las dos reciben el MISMO código intermedio. Una placa nueva con
+ * un lenguaje que ya existe es solo un JSON más en placas/.
+ * Un lenguaje nuevo es otra subclase y una línea en
+ * PerfilPlaca::GENERADORES.
  * ============================================================
  */
 
 require_once __DIR__ . '/../1_lexico/Tokens.php';
 require_once __DIR__ . '/../5_intermedio/CodigoIntermedio.php';
+require_once __DIR__ . '/PerfilPlaca.php';
 
 
 class ErrorGeneracion extends RuntimeException
@@ -40,13 +43,17 @@ class ErrorGeneracion extends RuntimeException
 
 abstract class Generador
 {
-    /* Destinos disponibles: nombre => [clase, descripción]. */
-    public const DESTINOS = [
-        'esp32' => ['GeneradorArduino', 'ESP32 (Arduino, C++)'],
-        'raspberry' => ['GeneradorPython', 'Raspberry Pi (Python, gpiozero)']
+    /* Qué necesita del pin cada tipo de dispositivo. */
+    private const NECESITA = [
+        LUZ => 'salida',
+        CAMARA => 'salida',
+        VENTILADOR => 'pwm',
+        PUERTA => 'servo'
     ];
 
     protected array $configuracion;
+
+    protected PerfilPlaca $perfil;
 
     /*
      * Un elemento por dispositivo (en orden de declaración):
@@ -68,26 +75,41 @@ abstract class Generador
      *     "temperatura": {"pin": 34, "lectura": "analogico", "rango": [0, 50]},
      *     "movimiento":  {"pin": 13, "lectura": "digital", "valores": ["ninguno", "detectado"]} }
      * La clave puede ser "nombre", "espacio.nombre" o "edificio.espacio.nombre".
+     *
+     * $perfil: la placa (por defecto, el ESP32).
      */
-    public function __construct(array $configuracion = [])
+    public function __construct(array $configuracion = [], ?PerfilPlaca $perfil = null)
     {
         $this->configuracion = $configuracion;
+        $this->perfil = $perfil ?? PerfilPlaca::Cargar('esp32');
     }
 
 
-    /* El generador de un destino ('esp32', 'raspberry'). */
-    public static function Crear(string $destino, array $configuracion = []): self
+    /*
+     * El generador de una placa: su nombre ('esp32', 'raspberry', 'uno'),
+     * un archivo .json o el perfil como arreglo. El perfil dice qué
+     * lenguaje genera.
+     */
+    public static function Crear(string|array|PerfilPlaca $placa, array $configuracion = []): self
     {
-        if (!isset(self::DESTINOS[$destino])) {
-            throw new InvalidArgumentException(
-                "destino '$destino' desconocido (use " . implode(' o ', array_keys(self::DESTINOS)) . ')'
-            );
-        }
-
-        $clase = self::DESTINOS[$destino][0];
+        $perfil = $placa instanceof PerfilPlaca ? $placa : PerfilPlaca::Cargar($placa);
+        $clase = PerfilPlaca::GENERADORES[$perfil->Generador()][0];
         require_once __DIR__ . "/$clase.php";
 
-        return new $clase($configuracion);
+        return new $clase($configuracion, $perfil);
+    }
+
+
+    public function getPerfil(): PerfilPlaca
+    {
+        return $this->perfil;
+    }
+
+
+    /* Extensión del archivo generado ('ino', 'py'). */
+    public function Extension(): string
+    {
+        return $this->perfil->Extension();
     }
 
 
@@ -103,42 +125,120 @@ abstract class Generador
 
 
     /* ============================================================
-     * LO QUE CADA DESTINO DEFINE
+     * LO QUE CADA LENGUAJE DEFINE
      * ============================================================
      */
 
-    /* Extensión del archivo generado ('ino', 'py'). */
-    abstract public function Extension(): string;
-
-    /* Nombre de la placa, para los mensajes ('ESP32'). */
-    abstract public function Placa(): string;
-
-    /* El programa completo en el lenguaje del destino. */
+    /* El programa completo en el lenguaje de salida. */
     abstract protected function Escribir(ProgramaIntermedio $programa, string $origen): string;
 
-    /* Cómo se conecta un dispositivo (texto para la tabla de conexiones). */
-    abstract protected function Conexion(array $d): string;
+
+    /* ============================================================
+     * EL HARDWARE (desde el perfil de la placa)
+     * ============================================================
+     */
+
+    /* Capacidad de pin que necesita un dispositivo. */
+    private function Necesita(array $d): string
+    {
+        if ($d['tipo'] !== SENSOR) {
+            return self::NECESITA[$d['tipo']];
+        }
+
+        return $d['lectura'] === 'analogico' ? 'analogico' : 'entrada';
+    }
+
+
+    /* ¿Es un sensor numérico que se lee por un conversor externo (MCP3008)? */
+    protected function PorConversor(array $d): bool
+    {
+        return $d['tipo'] === SENSOR && $d['lectura'] === 'analogico' && $this->perfil->Conversor() !== null;
+    }
+
 
     /* Pines que se asignan solos a un dispositivo, en orden de preferencia. */
-    abstract protected function PinesLibres(array $d): array;
+    private function PinesLibres(array $d): array
+    {
+        return $this->PorConversor($d)
+            ? range(0, $this->perfil->Canales() - 1)
+            : $this->perfil->Pines($this->Necesita($d));
+    }
+
 
     /* null si el pin sirve para el dispositivo; si no, el motivo. */
-    abstract protected function PinInvalido(array $d, int $pin): ?string;
-
-    /* Nombre del pin para mostrarlo ('34', 'GPIO17', 'CH0'). */
-    protected function TextoPin(array $d): string
+    private function PinInvalido(array $d, int $pin): ?string
     {
-        return (string)$d['pin'];
+        $placa = $this->perfil->Corto();
+        $dispositivo = $this->Descripcion($d);
+
+        if ($this->PorConversor($d)) {
+            $ultimo = $this->perfil->Canales() - 1;
+
+            return $pin >= 0 && $pin <= $ultimo
+                ? null
+                : "'$dispositivo' se lee con el {$this->perfil->Conversor()}: su pin es un canal de 0 a $ultimo.";
+        }
+
+        $motivo = $this->perfil->Reservado($pin);
+
+        if ($motivo !== null) {
+            return "el pin {$this->perfil->TextoPin($pin)} de la placa $placa esta reservado ($motivo); no sirve para '$dispositivo'.";
+        }
+
+        $necesita = $this->Necesita($d);
+        $sirve = $this->perfil->Capacidades($pin);
+
+        if (in_array($necesita, $sirve, true)) {
+            return null;
+        }
+
+        if ($sirve === []) {
+            return "el pin $pin no existe en la placa $placa (o no se puede usar).";
+        }
+
+        $usos = implode(', ', array_map(fn (string $c): string => PerfilPlaca::CAPACIDADES[$c], $sirve));
+
+        return "el pin {$this->perfil->TextoPin($pin)} de la placa $placa no sirve como "
+            . PerfilPlaca::CAPACIDADES[$necesita] . " para '$dispositivo' (sirve como: $usos).";
     }
+
 
     /*
      * Dos dispositivos chocan si tienen la misma clave de pin.
-     * (En la Raspberry Pi los canales del conversor analógico no
-     * chocan con los GPIO del mismo número.)
+     * (Los canales de un conversor externo no chocan con los
+     * pines del mismo número.)
      */
-    protected function ClavePin(array $d, int $pin): string
+    private function ClavePin(array $d, int $pin): string
     {
-        return (string)$pin;
+        return $this->PorConversor($d) ? "canal $pin" : "pin $pin";
+    }
+
+
+    /* Nombre del pin para mostrarlo ('34', 'A0', 'GPIO17', 'CH0'). */
+    private function TextoPin(array $d): string
+    {
+        return $this->PorConversor($d) ? "CH{$d['pin']}" : $this->perfil->TextoPin($d['pin']);
+    }
+
+
+    /* Cómo se conecta un dispositivo (texto para la tabla de conexiones). */
+    protected function Conexion(array $d): string
+    {
+        $v = $this->perfil->PinVoltaje();
+
+        return match ($d['tipo']) {
+            LUZ, CAMARA => 'LED + resistencia 220 ohm a GND',
+            VENTILADOR => 'PWM: LED (brillo = velocidad) o motor con transistor',
+            PUERTA => 'servo: senal al pin, V+ a 5V, GND a GND',
+            SENSOR => match (true) {
+                $this->PorConversor($d) => "{$this->perfil->Conversor()}: potenciometro entre $v y GND (0..1 -> {$d['rango'][0]}..{$d['rango'][1]})",
+                $d['lectura'] === 'analogico' => "analogico: potenciometro entre $v y GND (0..{$this->perfil->MaximoAnalogico()} -> {$d['rango'][0]}..{$d['rango'][1]})",
+                $d['lectura'] === 'digital' => "digital: boton a $v"
+                    . ($this->perfil->PulldownInterno() ? '' : ' + resistencia 10k a GND')
+                    . " (alto = {$d['valores'][1]}, bajo = {$d['valores'][0]})",
+                default => 'sin conexion (cambia solo con asignaciones)'
+            }
+        };
     }
 
 
@@ -149,6 +249,7 @@ abstract class Generador
             'id' => $d['simbolo']->id,
             'dispositivo' => $this->Descripcion($d),
             'pin' => $d['pin'] === null ? '-' : $this->TextoPin($d),
+            'gpio' => $d['pin'] === null || $this->PorConversor($d) ? null : $d['pin'],   // número del pin en la placa
             'conexion' => $this->Conexion($d),
             'tipo' => $d['simbolo']->NombreTipo(),
             'nombre' => $d['nombre'],
@@ -358,7 +459,7 @@ abstract class Generador
                 throw new ErrorGeneracion(
                     $d['simbolo']->linea,
                     $d['simbolo']->columna,
-                    "no quedan pines libres para '{$this->Descripcion($d)}' en la {$this->Placa()}; indiquelos en el archivo de pines."
+                    "no quedan pines libres para '{$this->Descripcion($d)}' en la placa {$this->perfil->Corto()}; indiquelos en el archivo de pines."
                 );
             }
 
