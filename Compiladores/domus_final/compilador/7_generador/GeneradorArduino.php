@@ -501,6 +501,8 @@ CPP;
          * justo antes de la primera, y un prototipo como
          * "void iniciar(Luz& d);" necesita que Luz ya exista.
          */
+        /* Saltos de línea de Unix: el .php puede estar guardado con CRLF (Windows). */
+        $codigo = str_replace("\r\n", "\n", $codigo);
         preg_match_all('/^struct .*\n/m', $codigo, $structs);
         $codigo = str_replace(
             "void revisarEventos();\n",
