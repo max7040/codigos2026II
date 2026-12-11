@@ -220,9 +220,10 @@ if ($opciones['simbolos'] && $r['simbolos'] !== []) {
     printf("%-4s %-12s %-16s %-11s %-14s %-6s %-10s %-9s %-5s %s\n", 'Id', 'Categoria', 'Nombre', 'Tipo', 'Edificio', 'Piso', 'Espacio', 'Valor', 'Usos', 'Linea');
     foreach ($r['simbolos'] as $s) {
         printf(
-            "%-4d %-12s %-16s %-11s %-14s %-6s %-10s %-9s %-5s %d\n",
-            $s['id'], $s['categoria'], $s['nombre'], $s['tipo'], $s['edificio'], $s['piso'] ?? '-',
-            $s['espacio'] ?? '-', $s['valor'] ?? '-', $s['usos'] ?? '-', $s['linea']
+            "%-4d %-12s %s %-11s %s %-6s %s %s %-5s %d\n",
+            $s['id'], $s['categoria'], mb_str_pad($s['nombre'], 16), $s['tipo'], mb_str_pad($s['edificio'], 14),
+            $s['piso'] ?? '-', mb_str_pad($s['espacio'] ?? '-', 10), mb_str_pad($s['valor'] ?? '-', 9),
+            $s['usos'] ?? '-', $s['linea']
         );
     }
 }

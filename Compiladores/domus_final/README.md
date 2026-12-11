@@ -23,6 +23,10 @@ programa.domus → léxico → sintáctico → AST → semántico → intermedio
 | 6. Optimización | intermedio → intermedio | constantes, lecturas repetidas, saltos, código muerto, acciones redundantes |
 | 7. Generación | intermedio → C++ | el `.ino` para el ESP32, con pines asignados |
 
+La explicación técnica de cada fase (gramática, autómatas, tabla de transiciones,
+tabla de símbolos, código intermedio y optimizaciones, con un ejemplo completo)
+está en [docs/DOCUMENTACION.md](docs/DOCUMENTACION.md).
+
 Errores: el análisis no se detiene en el primero. El sintáctico usa
 **recuperación en modo pánico** (descarta tokens hasta un `;`, `{` o `}` y sigue) y
 detecta el `;` que falta al final de una línea; el semántico informa todos sus
@@ -66,6 +70,9 @@ domus_final/
 │   ├── estilo.css         diseño
 │   ├── app.js             editor, pestañas y simulador (no compila: lo hace api.php)
 │   └── api.php            recibe el código y llama a compilador/Compilador.php
+│
+├── docs/
+│   └── DOCUMENTACION.md   explicación técnica de cada fase
 │
 ├── tests/
 │   ├── run_tests.php      todas las pruebas
