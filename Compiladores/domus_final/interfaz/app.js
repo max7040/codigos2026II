@@ -873,6 +873,10 @@ const Simulador = (() => {
   let firma = null;
   let origen = 'programa.domus';
 
+  /* Otras vistas (el edificio en 3D) escuchan los cambios: fn(tipo, dispositivo). */
+  const oyentes = [];
+  const notificar = (tipo, d = null) => oyentes.forEach((fn) => fn(tipo, d));
+
   /* ---------- carga y estado inicial ---------- */
 
   function cargar(r) {
@@ -893,6 +897,7 @@ const Simulador = (() => {
       $('sim-actual').innerHTML = '';
       estado('sin programa');
       botones();
+      notificar('vacio');
       return;
     }
 
@@ -946,6 +951,7 @@ const Simulador = (() => {
     mostrarMemoria(null);
     estado('listo');
     botones();
+    notificar('reinicio');
   }
 
   function marco(nombreProc, destino) {
@@ -1284,6 +1290,7 @@ const Simulador = (() => {
   }
 
   function actualizarAparato(d, resaltar) {
+    notificar('cambio', d);
     const elemento = document.querySelector(`.aparato[data-id="${d.simbolo.id}"]`);
     if (!elemento) return;
     const s = d.simbolo;
@@ -1339,7 +1346,32 @@ const Simulador = (() => {
     if (linea) irALinea(+linea.textContent.slice(1));
   });
 
-  return { cargar };
+  /*
+   * Control manual, como un interruptor en la pared: cambia el dispositivo
+   * sin pasar por el programa (el ESP32 tampoco se entera).
+   */
+  function accionManual(id, nombreAccion, valorVelocidad = null) {
+    const d = dispositivos[id];
+    if (!d) return;
+    if (nombreAccion === 'velocidad') {
+      d.velocidad = Math.min(5, Math.max(0, Math.round(valorVelocidad)));
+      avisar(d, `velocidad ${d.velocidad} (manual)`, null);
+    } else {
+      accion(d, nombreAccion, null);
+      escribir('  ↳ cambio manual', 'sistema');
+    }
+    actualizarAparato(d, true);
+  }
+
+  return {
+    cargar,
+    cambiarSensor,
+    accionManual,
+    otroValor,
+    describir,
+    suscribir: (fn) => oyentes.push(fn),
+    datos: () => ({ programa, simbolos, dispositivos, iniciado, corriendo })
+  };
 })();
 
 

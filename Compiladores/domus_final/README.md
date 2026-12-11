@@ -4,7 +4,8 @@ DOMUS es un lenguaje para describir un edificio (pisos, espacios y dispositivos)
 y programar lo que hacen sus dispositivos. El compilador, escrito en PHP, lee un
 archivo `.domus`, lo analiza y lo traduce en 7 fases y genera un programa Arduino
 (`.ino`) listo para cargar en un ESP32. La interfaz web incluye además un
-**simulador**: un plano de la casa que ejecuta el programa sin necesidad de placa.
+**simulador**: el edificio en 3D (o en plano) que ejecuta el programa sin necesidad
+de placa, con un modelo del ambiente (temperatura, personas, hora del día).
 
 ```
              ┌──────────── análisis ────────────┐   ┌──────────────── síntesis ────────────────┐
@@ -69,6 +70,7 @@ domus_final/
 │   ├── index.html         estructura de la página
 │   ├── estilo.css         diseño
 │   ├── app.js             editor, pestañas y simulador (no compila: lo hace api.php)
+│   ├── simulador3d.js     edificio en 3D y modelo del ambiente
 │   └── api.php            recibe el código y llama a compilador/Compilador.php
 │
 ├── docs/
@@ -138,9 +140,9 @@ http://localhost:8080. Necesita PHP en el PATH.
   que apunta cada nombre), **Símbolos**, **Intermedio** (antes y después de optimizar,
   con la lista de optimizaciones), **Código .ino** y **Pines**.
 
-### Simulación: plano de la casa
+### Simulación: el edificio en 3D
 
-El plano se dibuja solo a partir de la tabla de símbolos: cada piso con sus
+El edificio (en **3D** o en **Plano**) se dibuja solo a partir de la tabla de símbolos: cada piso con sus
 espacios, y cada espacio con sus dispositivos. El simulador es una **máquina
 virtual que ejecuta el código intermedio optimizado**, el mismo del que sale el
 `.ino`, así que se comporta igual que el ESP32:
@@ -148,8 +150,28 @@ virtual que ejecuta el código intermedio optimizado**, el mismo del que sale el
 - **Ejecutar** corre el programa animado; **Paso** ejecuta una sola instrucción del
   código intermedio y marca en verde su línea en el editor; **Reiniciar** vuelve al
   estado inicial.
-- Las luces iluminan su habitación, los ventiladores giran según su velocidad, las
-  puertas se abren y las cámaras muestran un punto rojo.
+- **Vista 3D** (CSS 3D, sin bibliotecas): cada piso es una planta y cada espacio un
+  cuarto con paredes. Las luces iluminan el suelo, los ventiladores giran más rápido
+  con más velocidad, las puertas se abren sobre su bisagra y las cámaras muestran su
+  campo de visión. Se gira arrastrando, se acerca con la rueda, **Separar pisos**
+  abre el edificio para ver adentro y el selector muestra solo hasta un piso.
+- **Clic en un dispositivo**: se enciende, apaga, abre o cambia de velocidad a mano,
+  como un interruptor en la pared (el programa no se entera). En un sensor, cambia
+  su valor.
+- **Ambiente**: un modelo físico sencillo que mueve los sensores según su nombre:
+  - `temp…`: la temperatura del cuarto tiende a la del exterior; la suben el sol,
+    las personas y las luces, y la bajan los ventiladores encendidos (más con más
+    velocidad). Una puerta abierta la acerca más rápido al exterior.
+  - `mov…`, `presencia`, `pir`, `ocup…`: hay una persona en el cuarto (clic en el
+    suelo del cuarto o en **+ persona**).
+  - `lum…`, `lux`: luz del día según la hora, más las lámparas encendidas.
+
+  Se elige la temperatura exterior, la hora y la rapidez del tiempo; el cielo
+  cambia del día a la noche y el **mapa de calor** colorea los cuartos. La
+  **gráfica** muestra cada sensor con el tiempo, la temperatura exterior y los
+  **umbrales** con que lo compara el programa (sacados del código intermedio), así
+  se ve, por ejemplo, la temperatura subir hasta el umbral, el `cuando` encender el
+  ventilador y el cuarto enfriarse.
 - Los sensores numéricos tienen un deslizador y los de texto un botón para cambiar
   de valor: al moverlos se disparan los `cuando` (cuando su condición pasa de falsa
   a verdadera).

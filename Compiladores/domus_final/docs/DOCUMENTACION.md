@@ -567,9 +567,27 @@ optimizado, el mismo del que sale el `.ino`:
 - el estado de cada **dispositivo**.
 
 Sigue las mismas reglas que el programa generado: `controlar` una vez y los
-`cuando` por flanco. El plano de la casa se dibuja a partir de la tabla de
-símbolos. Con **Paso** se ejecuta una instrucción a la vez y se marca su línea en
-el editor.
+`cuando` por flanco. Con **Paso** se ejecuta una instrucción a la vez y se marca su
+línea en el editor.
+
+El edificio se dibuja a partir de la **tabla de símbolos** (edificio → pisos →
+espacios → dispositivos), en plano o en 3D (`interfaz/simulador3d.js`). La vista 3D
+no ejecuta nada: se suscribe a la máquina virtual y muestra su estado; los cambios
+manuales y los del ambiente vuelven a ella con `cambiarSensor`, que es lo que hace
+`leer()` en el ESP32 y dispara la revisión de los eventos.
+
+El **modelo del ambiente** cambia los sensores como lo haría el mundo real. Para la
+temperatura de cada cuarto usa la ley de enfriamiento de Newton, en pasos de
+tiempo:
+
+```
+objetivo = exterior + 3·sol + 1,5·persona + 0,8·luces − 1,8·Σ velocidad de los ventiladores
+T ← T + (objetivo − T) · k          k = 0,035 por paso (0,065 con una puerta abierta)
+```
+
+donde `sol` = max(0, sen(π·(hora − 6)/12)). Los **umbrales** de la gráfica se
+obtienen del código intermedio: en cada `comparar` entre un temporal leído de un
+sensor (`leer`) y una constante, esa constante es un umbral del sensor.
 
 ---
 

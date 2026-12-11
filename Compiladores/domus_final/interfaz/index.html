@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DOMUS · Compilador para ESP32</title>
-  <link rel="stylesheet" href="estilo.css?v=10">
+  <link rel="stylesheet" href="estilo.css?v=13">
 </head>
 <body>
 
@@ -154,10 +154,16 @@
           <button class="chico sim-boton" id="sim-reiniciar" title="Vuelve al estado inicial">↺ Reiniciar</button>
         </div>
         <label class="sim-velocidad">Velocidad <input type="range" id="sim-ritmo" min="0" max="4" value="2"></label>
+        <div class="segmentado" role="group" aria-label="Vista del edificio">
+          <button class="activo" data-vista="3d">Edificio 3D</button>
+          <button data-vista="plano">Plano</button>
+        </div>
         <span class="sim-estado" id="sim-estado">detenido</span>
       </div>
       <div class="sim-actual" id="sim-actual"></div>
-      <div id="plano" class="plano"></div>
+      <div id="vista3d" class="vista3d"></div>
+      <div id="plano" class="plano" hidden></div>
+      <div id="ambiente" class="ambiente"></div>
       <div class="sim-inferior">
         <div class="sim-panel">
           <h4>Monitor serie</h4>
@@ -240,6 +246,7 @@
 
 <div class="avisos" id="avisos" aria-live="polite"></div>
 
-<script src="app.js?v=10"></script>
+<script src="app.js?v=13"></script>
+<script src="simulador3d.js?v=13"></script>
 </body>
 </html>
