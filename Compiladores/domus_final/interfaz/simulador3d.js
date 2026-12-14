@@ -861,6 +861,7 @@
     document.querySelectorAll('[data-vista]').forEach((b) => b.classList.toggle('activo', b.dataset.vista === vista));
     $('vista3d').hidden = vista !== '3d';
     $('plano').hidden = vista !== 'plano';
+    $('sensores3d').hidden = vista !== '3d';
     localStorage.setItem('domus.vista', vista);
     if (vista === '3d' && camara.inicial) aplicarCamara();
     dibujarGrafica();

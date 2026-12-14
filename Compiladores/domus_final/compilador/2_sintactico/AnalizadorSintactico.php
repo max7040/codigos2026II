@@ -584,6 +584,14 @@ class AnalizadorSintactico
             return 'El texto no se cerro: falta la comilla de cierre " en la misma linea (por ejemplo: "noche").';
         }
 
+        if ($token->lexema === '/*') {
+            return 'El comentario no se cerro: falta */ al final del comentario.';
+        }
+
+        if (preg_match('/^-?\d+(\.\d+)*\.?$/', $token->lexema ?? '') && substr_count($token->lexema, '.') > 1) {
+            return 'Un numero solo puede tener un punto decimal (por ejemplo: 2.5).';
+        }
+
         return $token->lexema === '.'
             ? "DOMUS no usa rutas con punto; indique la ubicacion con 'en' (por ejemplo: encender principal en A101;)."
             : 'Revise que no haya caracteres extranos (solo letras, numeros, comillas y { } ( ) ; = < > !).';

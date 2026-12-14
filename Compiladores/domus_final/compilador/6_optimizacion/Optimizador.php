@@ -339,7 +339,19 @@ class Optimizador
                 continue;
             }
 
-            $clave = $dispositivo . ':' . ($i->op === 'velocidad' ? 'velocidad' : self::GRUPOS[$i->extra]);
+            /*
+             * 'velocidad' tambien enciende el ventilador (y 'velocidad 0' lo apaga):
+             * una velocidad constante 0 cuenta como apagar; cualquier otra
+             * velocidad corta la secuencia de encender/apagar de ese dispositivo.
+             */
+            if ($i->op === 'velocidad' && $i->b->clase === 'numero' && (float)$i->b->valor == 0) {
+                $clave = "$dispositivo:energia";
+            } else {
+                if ($i->op === 'velocidad') {
+                    unset($ultima["$dispositivo:energia"]);
+                }
+                $clave = $dispositivo . ':' . ($i->op === 'velocidad' ? 'velocidad' : self::GRUPOS[$i->extra]);
+            }
 
             if (isset($ultima[$clave])) {
                 $anterior = $p->instrucciones[$ultima[$clave]];

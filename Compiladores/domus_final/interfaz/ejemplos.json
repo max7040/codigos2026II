@@ -15,6 +15,13 @@
   },
   {
     "grupo": "Correctos",
+    "titulo": "Casa con sensores (para probar en Simulación)",
+    "codigo": "// Varios sensores: en Simulación cambie sus valores y vea cómo reacciona la casa.\nedificio Casa {\n    piso 1 {\n        sala Living {\n            luz principal;\n            ventilador v1;\n            sensor temperatura = 20;\n            sensor claridad = 80;\n        }\n        entrada E {\n            luz farol;\n            camara c1;\n            puerta principal_puerta;\n            sensor movimiento = ninguno;\n            sensor modo = \"dia\";\n        }\n    }\n    controlar {\n        apagar todo en Living;\n        cerrar principal_puerta;\n\n        cuando temperatura >= 35 { encender v1; velocidad v1 = 5; }\n        cuando temperatura >= 28 y temperatura < 35 { encender v1; velocidad v1 = 3; }\n        cuando temperatura < 28 { apagar v1; }\n\n        cuando claridad < 30 { encender principal; }\n        cuando claridad >= 30 { apagar principal; }\n\n        cuando movimiento == detectado {\n            encender farol;\n            abrir principal_puerta;\n        }\n        cuando movimiento == ninguno {\n            apagar farol;\n            cerrar principal_puerta;\n        }\n\n        cuando modo == \"noche\" { activar c1; }\n        cuando modo == \"dia\" { desactivar c1; }\n    }\n}\n",
+    "espera": { "fase": null },
+    "explicacion": "Pulse ▶ Ejecutar en Simulación y cambie los sensores: temperatura (28 a 34 = velocidad 3, 35 o más = 5, menos de 28 = apagado), claridad bajo 30 enciende la luz, movimiento 'detectado' enciende el farol y abre la puerta, y modo \"noche\" activa la cámara. Cada 'cuando' reacciona cada vez que su condición se vuelve verdadera."
+  },
+  {
+    "grupo": "Correctos",
     "titulo": "Clima: si / sino si / sino",
     "codigo": "// La decisión se evalúa una vez, al llegar a esa línea.\nedificio Casa {\n    piso 1 {\n        dormitorio D1 {\n            ventilador v1;\n            luz aviso;\n            sensor temperatura = 28;\n            sensor humedad = 50;\n        }\n    }\n    controlar {\n        si temperatura > 30 y (humedad < 40 o humedad > 70) {\n            velocidad v1 = 5;\n            encender v1;\n            encender aviso;\n        } sino si temperatura > 25 {\n            velocidad v1 = 2;\n            encender v1;\n        } sino {\n            apagar v1;\n        }\n    }\n}\n",
     "espera": { "fase": null },

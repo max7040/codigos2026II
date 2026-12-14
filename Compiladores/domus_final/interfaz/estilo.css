@@ -911,6 +911,10 @@ td.normal { font-family: inherit; white-space: normal; color: var(--tenue); }
 .aparato.sensor .aparato-icono svg { stroke: var(--color); }
 .aparato.sensor .aparato-estado { color: var(--color); font-weight: 700; font-size: 12.5px; }
 .sensor-deslizador { width: 80px; accent-color: var(--d-sensor); }
+.sensores3d { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--borde-fuerte); border-radius: 10px; }
+.sensores3d:empty { display: none; }
+.sensores3d-titulo { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.sensores3d-titulo .ayuda { font-weight: 400; }
 .sensor-alternar { font-size: 11px; padding: 2px 6px; max-width: 84px; overflow: hidden; text-overflow: ellipsis; }
 
 .aparato.cambio { animation: cambio .7s ease-out; }

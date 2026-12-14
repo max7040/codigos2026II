@@ -10,5 +10,4 @@
 | [../README.md](../README.md) | Instalación y uso: consola, interfaz, pines, perfiles de placa y pruebas. |
 
 El **manual de usuario** está dentro de la interfaz (botón **Manual**), junto con
-los **ejemplos** correctos y con errores (botón **Ejemplos**) y la referencia del
-lenguaje (botón **Referencia** o F1).
+los **ejemplos** correctos y con errores (botón **Ejemplos**).

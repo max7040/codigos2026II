@@ -32,11 +32,11 @@ Los botones están en **negrita** y lo que se dice va en *cursiva*.
 
 > *"DOMUS es un lenguaje para casas inteligentes y su compilador. A la izquierda
 > describimos la casa: un edificio, sus pisos, sus espacios y sus dispositivos, y en
-> `controlar` lo que deben hacer. El compilador revisa el programa en 7 fases, que se
-> ven arriba, y genera el programa que se carga en una placa real: C++ para un ESP32
+> `controlar` lo que deben hacer. El compilador revisa el programa en 7 fases y
+> genera el programa que se carga en una placa real: C++ para un ESP32
 > o un Arduino Uno, o Python para una Raspberry Pi."*
 
-Señalar las 7 fases en verde y el botón **Descargar .ino**.
+Señalar el "✓ Compilado" de abajo del editor y el botón **Descargar .ino**.
 
 ---
 
@@ -53,8 +53,7 @@ Señalar las 7 fases en verde y el botón **Descargar .ino**.
 | **Tokens** | La lista de tokens | *"Fase 1, léxico: un autómata finito lee carácter por carácter y agrupa palabras: palabra reservada, identificador, número, operador. Cada token tiene su línea y columna."* |
 | **Sintáctico** | Recorrer la tabla de pasos | *"Fase 2: un autómata de pila con una tabla de transiciones. La pila recuerda qué bloque está abierto, porque los bloques `{ }` se anidan. Aquí se ve cada paso: estado, token y pila."* |
 | **AST** | Abrir el árbol | *"Fase 3: el árbol de sintaxis abstracta. Ya no tiene llaves ni punto y coma, solo la estructura: edificio, piso, espacio, dispositivo, instrucciones."* |
-| **Símbolos** | La tabla | *"Fase 4, semántico: la tabla de símbolos guarda cada dispositivo con su tipo, su ubicación y cuántas veces se usa. Aquí se revisa que lo que usamos exista y tenga sentido. El tipo del sensor se infiere: `temperatura = 20` es numérico y `movimiento = ninguno` es de texto."* |
-| **Intermedio** | Las dos columnas | *"Fase 5: código de tres direcciones: leer el sensor, comparar y saltar. Cada `cuando` es un procedimiento aparte. Fase 6: el optimizador mejora ese código, y a la derecha está el resultado."* |
+| **AST** (flechas verdes) | Las flechas `→ temperatura[S1]` | *"Fase 4, semántico: cada nombre se busca en la tabla de símbolos; la flecha dice a qué dispositivo apunta. Se revisa que exista y tenga sentido, y el tipo del sensor se infiere: `temperatura = 20` es numérico y `movimiento = ninguno` es de texto. Fases 5 y 6: el código de tres direcciones y su optimización, que no se ven en pantalla pero son lo que ejecuta el simulador."* |
 | **Código .ino** | El programa | *"Fase 7: el programa en C++ para el Arduino IDE. Cada instrucción del intermedio se convierte en una o dos líneas de C++; los comentarios dicen de qué instrucción vienen."* |
 
 Para mostrar la optimización con algo visible, cargar **Ejemplos → Con advertencias**:
@@ -80,7 +79,7 @@ compilador vuelve a revisar mientras se escribe y todo se pone en verde.
 | Sintáctico → **'=' en lugar de '=='** | 2 | *"Dentro de una condición la gramática solo acepta comparaciones. Sugiere '=='."* | `==` |
 | Semántico → **Dispositivo o ubicación que no existe** | 4 | *"La forma está bien, pero `Cocina` y `lampara` no están en la tabla de símbolos. Da los dos errores a la vez."* | `en S`, quitar `lampara` |
 | Semántico → **Tipos incompatibles** | 4 | *"`temperatura` es numérico y `modo` es texto: no se pueden comparar."* | `si temperatura > 25` y borrar `temperatura = "alta";` |
-| Placa → **Ventilador en un pin sin PWM (Arduino Uno)** | 7 | *"El programa es correcto, pero el pin 2 del Uno no tiene PWM y no podría regular la velocidad. El compilador lo sabe por el perfil de la placa."* | pestaña **Pines**: cambiar 2 por 3 |
+| Placa → **Ventilador en un pin sin PWM (Arduino Uno)** | 7 | *"El programa es correcto, pero el pin 2 del Uno no tiene PWM y no podría regular la velocidad. El compilador lo sabe por el perfil de la placa."* | pulsar **Nuevo** o cargar otro ejemplo: los pines se asignan solos |
 
 Cierre del bloque:
 
@@ -149,9 +148,9 @@ prende el LED azul). Mostrar el monitor serie.
 > gpiozero. Tiene 221 pruebas automáticas: el C++ generado se compila con g++ y se
 > ejecuta con un Arduino simulado, y el Python con una gpiozero simulada."*
 
-Si hay tiempo, mostrar **Manual** y **Referencia** (F1):
+Si hay tiempo, mostrar **Manual**:
 
-> *"El manual de usuario y la referencia del lenguaje están dentro de la interfaz."*
+> *"El manual de usuario está dentro de la interfaz."*
 
 ---
 

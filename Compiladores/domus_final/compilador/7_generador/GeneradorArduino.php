@@ -399,11 +399,15 @@ String describir(const Ventilador& d) { return estadoTexto(d) + ", velocidad " +
 int valorNumerico(const Ventilador& d) { return d.encendido ? d.velocidad : 0; }
 void encender(Ventilador& d) { d.encendido = true; aplicar(d); avisar(d.nombre, d.espacio, describir(d)); }
 void apagar(Ventilador& d) { d.encendido = false; aplicar(d); avisar(d.nombre, d.espacio, "apagado"); }
+// velocidad 1..5 enciende el ventilador a esa velocidad; velocidad 0 lo apaga
+// (y guarda la velocidad anterior para el proximo 'encender').
 void cambiarVelocidad(Ventilador& d, float valor) {
   int v = constrain((int)round(valor), 0, 5);
+  if (v == 0) { apagar(d); return; }
   d.velocidad = v;
+  d.encendido = true;
   aplicar(d);
-  avisar(d.nombre, d.espacio, "velocidad " + String(v));
+  avisar(d.nombre, d.espacio, "encendido, velocidad " + String(v));
 }
 
 CPP;

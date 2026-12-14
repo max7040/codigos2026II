@@ -98,7 +98,7 @@ php domus.php prueba.domus --pines pines.json
 
 Genera `generado/prueba/prueba.ino` y muestra la tabla de conexiones.
 
-O en la interfaz web: pegue el programa, pegue el JSON en la pestaña **Pines** y
+O en la interfaz web (que asigna los pines sola): pegue el programa y
 pulse **Descargar .ino**. Antes de cargarlo, puede probarlo en la pestaña
 **Simulación**.
 

@@ -45,7 +45,7 @@
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/></svg>
         <span>Manual</span>
       </button>
-      <button class="boton" id="referencia" title="Referencia del lenguaje (F1)">
+      <button class="boton" id="referencia" title="Referencia del lenguaje" hidden>
         <svg viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20v3H6.5"/></svg>
         <span>Referencia</span>
       </button>
@@ -69,7 +69,7 @@
 </header>
 
 <!-- ============ fases del compilador ============ -->
-<nav class="fases" aria-label="Fases del compilador">
+<nav class="fases" aria-label="Fases del compilador" hidden>
   <div class="fase" data-fase="lexico"><span class="punto">1</span><div><b>Léxico</b><small data-dato>—</small></div></div>
   <div class="fase" data-fase="sintactico"><span class="punto">2</span><div><b>Sintáctico</b><small data-dato>—</small></div></div>
   <div class="fase" data-fase="ast"><span class="punto">3</span><div><b>AST</b><small data-dato>—</small></div></div>
@@ -128,16 +128,16 @@
       <button role="tab" data-pestana="tokens">Tokens</button>
       <button role="tab" data-pestana="sintactico">Sintáctico</button>
       <button role="tab" data-pestana="ast">AST</button>
-      <button role="tab" data-pestana="simbolos">Símbolos</button>
-      <button role="tab" data-pestana="intermedio">Intermedio</button>
+      <button role="tab" data-pestana="simbolos" hidden>Símbolos</button>
+      <button role="tab" data-pestana="intermedio" hidden>Intermedio</button>
       <button role="tab" data-pestana="ino" data-texto-codigo="Código">Código .ino</button>
-      <button role="tab" data-pestana="pines">Pines</button>
+      <button role="tab" data-pestana="pines" hidden>Pines</button>
     </div>
 
     <div class="pagina activa" id="pagina-resumen"></div>
 
     <div class="pagina" id="pagina-conexiones">
-      <p class="ayuda" id="ayuda-conexiones">Qué conectar en cada pin del ESP32 (DevKit de 30 pines). Los pines salen de la pestaña <b>Pines</b> o se asignan solos.</p>
+      <p class="ayuda" id="ayuda-conexiones">Qué conectar en cada pin del ESP32 (DevKit de 30 pines). El compilador asigna los pines solo, según el perfil de la placa.</p>
       <div id="placa" class="placa"></div>
       <div id="tabla-conexiones"></div>
       <section id="wokwi" class="wokwi" hidden>
@@ -197,6 +197,7 @@
       </div>
       <div class="sim-actual" id="sim-actual"></div>
       <div id="vista3d" class="vista3d"></div>
+      <div id="sensores3d" class="sensores3d"></div>
       <div id="plano" class="plano" hidden></div>
       <div id="ambiente" class="ambiente"></div>
       <div class="sim-inferior">
@@ -304,8 +305,7 @@
       <section id="m-pantalla">
         <h3>2. La pantalla</h3>
         <table class="tabla-manual"><tbody>
-          <tr><td>Barra superior</td><td>Nuevo, Abrir y Guardar archivos <code>.domus</code>; Ejemplos; Manual; Referencia del lenguaje; selector de placa; Compilar; Descargar el programa para la placa.</td></tr>
-          <tr><td>Fases (1 a 7)</td><td>El recorrido del compilador. Verde: la fase pasó. Rojo: ahí está el error. Cada una muestra un dato (tokens, nodos, símbolos, instrucciones…).</td></tr>
+          <tr><td>Barra superior</td><td>Nuevo, Abrir y Guardar archivos <code>.domus</code>; Ejemplos; Manual; selector de placa; Compilar; Descargar el programa para la placa.</td></tr>
           <tr><td>Editor (izquierda)</td><td>Donde se escribe el programa, con colores y números de línea. Abajo aparecen los errores y advertencias; un clic en uno lleva a su línea.</td></tr>
           <tr><td>Pestañas (derecha)</td><td>El resultado de cada fase y las herramientas para probar el programa (ver la sección 5).</td></tr>
         </tbody></table>
@@ -330,17 +330,17 @@
 }</pre>
         <ul>
           <li>Dispositivos: <code>luz</code>, <code>ventilador</code>, <code>camara</code>, <code>puerta</code> y <code>sensor</code>.</li>
-          <li>Acciones: <code>encender</code>/<code>apagar</code>, <code>abrir</code>/<code>cerrar</code>, <code>activar</code>/<code>desactivar</code>, <code>velocidad v = 3;</code>, <code>estado</code>.</li>
+          <li>Acciones: <code>encender</code>/<code>apagar</code>, <code>abrir</code>/<code>cerrar</code>, <code>activar</code>/<code>desactivar</code>, <code>velocidad v = 3;</code> (enciende el ventilador a esa velocidad; <code>velocidad v = 0;</code> lo apaga), <code>estado</code>.</li>
           <li>Decisiones: <code>si … sino si … sino</code> (una vez) y eventos <code>cuando</code> (cada vez que la condición se vuelve verdadera).</li>
           <li>La ubicación se indica con <code>en</code>: <code>apagar luces en piso2;</code>.</li>
         </ul>
-        <p>La sintaxis completa, con fragmentos para insertar, está en <b>Referencia</b> (F1). Con
+        <p>Para ver programas completos, abra <b>Ejemplos</b>. Con
           <b>Compilar al escribir</b> activado, el programa se revisa mientras se escribe.</p>
       </section>
 
       <section id="m-errores">
         <h3>4. Leer los errores</h3>
-        <p>Cuando algo está mal, la fase correspondiente se pone en rojo y el error aparece debajo del editor con su
+        <p>Cuando algo está mal, la línea se marca en rojo y el error aparece debajo del editor con su fase, su
           línea, su columna y una sugerencia. Hay cuatro tipos:</p>
         <table class="tabla-manual"><tbody>
           <tr><td>Léxico</td><td>Un carácter o una palabra que no existe en DOMUS: <code>@</code>, un texto sin cerrar, un punto en una ruta.</td></tr>
@@ -361,25 +361,17 @@
           <tr><td>Tokens</td><td>Fase 1: las palabras que reconoció el analizador léxico.</td></tr>
           <tr><td>Sintáctico</td><td>Fase 2: cada paso del autómata de pila (estado, token, pila).</td></tr>
           <tr><td>AST</td><td>Fase 3: el árbol de sintaxis abstracta.</td></tr>
-          <tr><td>Símbolos</td><td>Fase 4: la tabla de símbolos (tipo, ubicación, usos y pin de cada cosa).</td></tr>
-          <tr><td>Intermedio</td><td>Fases 5 y 6: el código de tres direcciones antes y después de optimizar, y la lista de optimizaciones.</td></tr>
-          <tr><td>Código</td><td>Fase 7: el programa para la placa (C++ o Python), para copiar o descargar.</td></tr>
-          <tr><td>Pines</td><td>Para elegir el pin de cada dispositivo (los que no se indican se asignan solos).</td></tr>
+          <tr><td>Código</td><td>El programa para la placa (C++ o Python), para copiar o descargar.</td></tr>
         </tbody></table>
       </section>
 
       <section id="m-placa">
-        <h3>6. Elegir la placa y los pines</h3>
+        <h3>6. Elegir la placa</h3>
         <p>El selector de la barra superior cambia la placa. Cada placa tiene un <b>perfil</b> (carpeta
           <code>placas/</code>) que dice qué pines tiene, para qué sirve cada uno y qué voltaje usa; con él el
           compilador asigna los pines y revisa los que se eligen a mano.</p>
-        <p>En la pestaña <b>Pines</b> se escribe un JSON con el pin de cada dispositivo; <b>Generar desde el programa</b>
-          escribe la asignación actual para editarla:</p>
-        <pre class="manual-codigo">{
-  "principal": 2,
-  "Living.movimiento": { "pin": 13, "valores": ["ninguno", "detectado"] }
-}</pre>
-        <p>Cada placa guarda sus propios pines.</p>
+        <p>Los pines se asignan solos: el primer pin libre que sirve para cada dispositivo. La pestaña
+          <b>Conexiones</b> muestra qué conectar en cada uno.</p>
       </section>
 
       <section id="m-probar">
@@ -402,7 +394,6 @@
           <tr><td>Ctrl + Enter</td><td>Compilar</td></tr>
           <tr><td>Ctrl + S</td><td>Guardar el archivo .domus</td></tr>
           <tr><td>Ctrl + O</td><td>Abrir un archivo .domus (también se puede arrastrar al editor)</td></tr>
-          <tr><td>F1</td><td>Referencia del lenguaje</td></tr>
           <tr><td>Tab</td><td>Sangría en el editor</td></tr>
         </tbody></table>
       </section>
@@ -412,7 +403,7 @@
         <table class="tabla-manual"><tbody>
           <tr><td>No compila nada</td><td>La página debe abrirse con <code>interfaz.bat</code> (servidor PHP), no con doble clic en el HTML.</td></tr>
           <tr><td>El error está en otra línea</td><td>Un <code>;</code> o una <code>}</code> que falta se nota en la línea siguiente: revise también la anterior.</td></tr>
-          <tr><td>"no sirve como salida PWM"</td><td>El pin elegido en Pines no tiene esa función en la placa: borre la línea para que se asigne solo.</td></tr>
+          <tr><td>"no sirve como salida PWM"</td><td>El pin fijado no tiene esa función en la placa. Pulse <b>Nuevo</b> o cargue otro ejemplo: los pines vuelven a asignarse solos.</td></tr>
           <tr><td>Wokwi: "Servo.h: No such file"</td><td>Falta <code>libraries.txt</code>: use el botón <i>Install</i> que ofrece Wokwi.</td></tr>
           <tr><td>La placa no hace nada</td><td>Revise el monitor serie (115200 baudios) y que el cable USB sea de datos.</td></tr>
         </tbody></table>

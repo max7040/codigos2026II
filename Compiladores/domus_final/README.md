@@ -152,19 +152,18 @@ Doble clic en `interfaz.bat` (o `php -S localhost:8080 -t interfaz`) y abra
 http://localhost:8080. Necesita PHP en el PATH.
 
 - Editor con colores, números de línea, sangría automática y arrastrar/soltar archivos.
-- Compila mientras se escribe; las 7 fases se ponen en verde, o en rojo la que falla.
+- Compila mientras se escribe; si algo falla, marca la línea y dice en qué fase está el error.
 - Cada error se marca en rojo en su línea, y cada advertencia en amarillo; un clic
   en la lista de problemas lleva a la línea.
 - Selector de **placa** en la barra: ESP32 o Arduino Uno (C++) y Raspberry Pi
-  (Python), según los perfiles de `placas/`. Cada placa guarda sus propios pines.
-- **Ejemplos**: 17 programas, correctos y con un error de cada tipo (léxico,
+  (Python), según los perfiles de `placas/`. Los pines se asignan solos.
+- **Ejemplos**: 18 programas (uno con varios sensores para probar en Simulación), correctos y con un error de cada tipo (léxico,
   sintáctico, semántico y de la placa); al abrir uno, una nota arriba del editor
   explica qué pasa y cómo se soluciona.
-- **Manual** de usuario y **Referencia** del lenguaje (F1), dentro de la página.
+- **Manual** de usuario dentro de la página.
 - Pestañas: **Resumen**, **Simulación**, **Conexiones** (dibujo de la placa con
   cada dispositivo en su pin), **Tokens**, **Sintáctico**, **AST** (con el símbolo al
-  que apunta cada nombre), **Símbolos**, **Intermedio** (antes y después de optimizar,
-  con la lista de optimizaciones), **Código .ino / .py** y **Pines**.
+  que apunta cada nombre) y **Código .ino / .py**.
 
 ### Simulación: el edificio en 3D
 
@@ -204,7 +203,6 @@ virtual que ejecuta el código intermedio optimizado**, el mismo del que sale el
 - El **monitor serie** muestra lo mismo que el ESP32; el panel de memoria muestra
   los temporales, la pila de procedimientos y el estado de cada evento.
 
-- **Referencia** (F1): la sintaxis del lenguaje, con fragmentos para insertar.
 - Atajos: `Ctrl+Enter` compilar, `Ctrl+S` guardar `.domus`, `Ctrl+O` abrir.
 
 ## El lenguaje
@@ -356,8 +354,7 @@ nuevo es otra subclase de `Generador` y una línea en `PerfilPlaca::GENERADORES`
 Si no se indican, se asignan solos según el perfil de la placa (en el ESP32: salidas
 en 2, 4, 5, 18, 19, 21, 22, 23, 25…; sensores analógicos en 34, 35, 36, 39; digitales
 en 13–17). Para elegirlos se usa un
-JSON: en la consola con `--pines`, en la interfaz en la pestaña **Pines** (que puede
-generarlo a partir del programa).
+JSON con la opción `--pines` de la consola (la interfaz siempre los asigna solos).
 
 ```json
 {
@@ -420,6 +417,7 @@ si t > 30 y t < 50 {                   t1 = leer t[sala]              t1 = leer 
   alcanzar al menos un dispositivo compatible.
 - Un sensor toma el tipo de su valor (número o texto). `>`, `<`, `>=`, `<=` exigen
   números, y `==`, `!=` exigen el mismo tipo en los dos lados.
-- La velocidad de un ventilador es un número entre 0 y 5.
+- La velocidad de un ventilador es un número entre 0 y 5. `velocidad v = 3;` enciende el
+  ventilador a esa velocidad (no hace falta `encender` antes) y `velocidad v = 0;` lo apaga.
 
 El compilador informa todos los errores semánticos del programa, no solo el primero.

@@ -1532,6 +1532,50 @@ Probar(
     $r['error']['mensaje'] ?? ''
 );
 
+$r = Compilador::Compilar('edificio A { piso 1 { s { sensor t = 2.5.1; } } controlar { estado t; } }');
+Probar(
+    $r['fase'] === 'lexico' && str_contains($r['error']['mensaje'], "'2.5.1'") && str_contains($r['error']['mensaje'], 'un punto decimal'),
+    'error lexico: numero con dos puntos muestra el numero completo',
+    $r['error']['mensaje'] ?? ''
+);
+
+$r = Compilador::Compilar("edificio A { piso 1 { s { luz l; } } /* sin cerrar\n controlar { encender l; } }");
+Probar(
+    $r['fase'] === 'lexico' && count($r['errores']) === 1 && str_contains($r['error']['mensaje'], 'falta */'),
+    'error lexico: comentario de bloque sin cerrar se explica una sola vez',
+    $r['error']['mensaje'] ?? ''
+);
+
+/* 'velocidad' enciende el ventilador (1..5) o lo apaga (0), igual en la placa y en el simulador. */
+$fuenteVentilador = 'edificio A { piso 1 { s { ventilador v; } } controlar { velocidad v = 3; } }';
+$ino = Compilador::Compilar($fuenteVentilador)['codigo'] ?? '';
+$py = str_replace("\r\n", "\n", Compilador::Compilar($fuenteVentilador, [], 'v.domus', true, 'raspberry')['codigo'] ?? '');
+Probar(
+    str_contains($ino, 'if (v == 0) { apagar(d); return; }') && str_contains($ino, 'd.encendido = true;'),
+    'velocidad: en C++ enciende el ventilador y velocidad 0 lo apaga'
+);
+Probar(
+    str_contains($py, "if v == 0:\n            self.apagar()") && str_contains($py, 'self.encendido = True'),
+    'velocidad: en Python enciende el ventilador y velocidad 0 lo apaga'
+);
+$js = file_get_contents(__DIR__ . '/../interfaz/app.js');
+Probar(
+    str_contains($js, "case 'velocidad': cambiarVelocidad(d, valor(i.b, m), i.linea)") && str_contains($js, 'd.encendido = true;'),
+    'velocidad: el simulador usa la misma regla que la placa'
+);
+
+foreach ([
+    'velocidad 0 reemplaza a encender' => ['encender v; velocidad v = 0;', ['velocidad v[s] = 0'], ['encender v[s]']],
+    'velocidad 3 no anula un apagar anterior' => ['apagar v; velocidad v = 3;', ['apagar v[s]', 'velocidad v[s] = 3'], []],
+] as $nombre => [$acciones, $quedan, $salen]) {
+    $r = Compilador::Compilar("edificio A { piso 1 { s { ventilador v; } } controlar { $acciones } }");
+    $texto = $r['optimizado']['texto'] ?? '';
+    $bien = $r['aceptado'];
+    foreach ($quedan as $q) $bien = $bien && str_contains($texto, $q);
+    foreach ($salen as $s) $bien = $bien && !str_contains($texto, $s);
+    Probar($bien, "optimizacion: $nombre", $texto);
+}
+
 echo "\n" . $ok . ' pruebas correctas, ' . $fallos . " fallidas.\n";
 
 exit($fallos ? 1 : 0);

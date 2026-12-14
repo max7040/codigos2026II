@@ -30,6 +30,9 @@ class Tokenizador
     /* Lo leído de una cadena que no se cerró (para el mensaje de error). */
     private string $cadenaIncompleta = '';
 
+    /* Lo leído de un número con más de un punto (para el mensaje de error). */
+    private string $numeroIncompleto = '';
+
     private TablaLexica $tablaLexica;
 
 
@@ -185,7 +188,7 @@ class Tokenizador
 
                 return new Token(
                     ERROR,
-                    null,
+                    $this->numeroIncompleto,
                     $lineaInicial,
                     $columnaInicial
                 );
@@ -278,6 +281,20 @@ class Tokenizador
          * CARÁCTER DESCONOCIDO
          * ====================================================
          */
+
+        /*
+         * Comentario de bloque sin cerrar (OmitirEspacios lo dejó):
+         * todo lo que sigue es comentario, así que se consume hasta el final.
+         */
+        if ($this->Coincide('/*')) {
+
+            while (!$this->FinCodigo()) {
+                $this->Avanzar();
+            }
+
+            return new Token(ERROR, '/*', $lineaInicial, $columnaInicial);
+        }
+
 
         $lexema = $caracter;
 
@@ -493,11 +510,18 @@ class Tokenizador
                 if ($cantidadPuntos > 1) {
 
                     /*
-                     * Consumimos el carácter que provocó
-                     * el error para evitar quedar detenidos
-                     * en la misma posición.
+                     * Se consume el resto del número (dígitos y puntos)
+                     * y se guarda lo leído para el mensaje de error.
                      */
-                    $this->Avanzar();
+                    while (
+                        !$this->FinCodigo() &&
+                        (ctype_digit($this->CaracterActual()) || $this->CaracterActual() === '.')
+                    ) {
+                        $lexema .= $this->CaracterActual();
+                        $this->Avanzar();
+                    }
+
+                    $this->numeroIncompleto = $lexema;
 
                     return null;
                 }

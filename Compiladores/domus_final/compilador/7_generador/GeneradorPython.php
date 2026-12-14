@@ -484,9 +484,15 @@ class Ventilador(Dispositivo):
         self.avisar("apagado")
 
     def cambiar_velocidad(self, valor):
-        self.velocidad = max(0, min(5, round(valor)))
+        """1..5 enciende a esa velocidad; 0 apaga (y guarda la velocidad anterior)."""
+        v = max(0, min(5, round(valor)))
+        if v == 0:
+            self.apagar()
+            return
+        self.velocidad = v
+        self.encendido = True
         self.aplicar()
-        self.avisar(f"velocidad {self.velocidad}")
+        self.avisar(f"encendido, velocidad {self.velocidad}")
 
 PY;
         }

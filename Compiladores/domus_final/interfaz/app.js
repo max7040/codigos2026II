@@ -346,7 +346,6 @@ document.addEventListener('keydown', (e) => {
   if (control && e.key === 'Enter') { e.preventDefault(); compilar(true); }
   else if (control && e.key.toLowerCase() === 's') { e.preventDefault(); $('guardar').click(); }
   else if (control && e.key.toLowerCase() === 'o') { e.preventDefault(); $('abrir').click(); }
-  else if (e.key === 'F1') { e.preventDefault(); abrirReferencia(); }
 });
 
 
@@ -527,7 +526,7 @@ function mostrarResumen(r) {
   let html;
 
   if (!editor.value.trim()) {
-    html = vacio('Escriba un programa DOMUS o abra un archivo .domus.<br>Pulse <b>Referencia</b> (F1) para ver la sintaxis.');
+    html = vacio('Escriba un programa DOMUS o abra un archivo .domus.<br>Pulse <b>Ejemplos</b> para cargar uno.');
   } else if (r.aceptado) {
     const eventos = (r.codigo.match(/^(void cuando\d+\(\) \{|cuando\d+ = Evento\()/gm) || []).length;
     const datosPlaca = placas[r.placa] || placas.esp32;
@@ -566,7 +565,7 @@ function mostrarResumen(r) {
         ${r.error.linea ? '<div class="botones-chicos"><button class="chico" data-ir-error>Ir al primero</button></div>' : ''}
       </div>
       ${errores.map((e) => `<pre class="mensaje-error clic" data-linea="${e.linea}">${escapar(e.mensaje)}${e.detalle ? `<small class="detalle">nota: ${escapar(e.detalle)}</small>` : ''}</pre>`).join('')}
-      ${r.fase === 'generacion' || r.fase === 'pines' ? '<p class="ayuda">Revise la pestaña <b>Pines</b> si el error es de un pin.</p>' : ''}`;
+      ${r.fase === 'generacion' || r.fase === 'pines' ? '<p class="ayuda">Si el error es de un pin, pulse <b>Nuevo</b> o cargue otro ejemplo: los pines vuelven a asignarse solos.</p>' : ''}`;
   }
 
   $('pagina-resumen').innerHTML = html;
@@ -1024,6 +1023,7 @@ const Simulador = (() => {
           continue;
         }
         pila.pop();
+        if (m.obsoleto) continue;   // el sensor cambió mientras se evaluaba: vale la revisión nueva
         const ahora = !!m.resultado;
         const disparar = ahora && !ev.antes;
         ev.antes = ahora;
@@ -1088,11 +1088,7 @@ const Simulador = (() => {
       case 'si_falso': if (!valor(i.a, m)) m.pc = m.proc.etiquetas[i.extra]; break;
       case 'ir': m.pc = m.proc.etiquetas[i.extra]; break;
       case 'accion': accion(d, i.extra, i.linea); break;
-      case 'velocidad': {
-        d.velocidad = Math.min(5, Math.max(0, Math.round(valor(i.b, m))));
-        avisar(d, 'velocidad ' + d.velocidad, i.linea);
-        break;
-      }
+      case 'velocidad': cambiarVelocidad(d, valor(i.b, m), i.linea); break;
       case 'asignar': {
         const v = valor(i.b, m);
         d.valor = d.simbolo.valor === 'texto' ? String(v) : +v;
@@ -1140,10 +1136,17 @@ const Simulador = (() => {
     }
   }
 
-  /* loop(): revisa todos los eventos registrados (en orden). */
+  /* loop(): revisa todos los eventos registrados (en orden).
+   * Un evento que ya espera su revisión (fase 0) no se vuelve a apilar: al
+   * revisarse leerá el valor más reciente del sensor. Así, arrastrar un
+   * deslizador (decenas de cambios por segundo) no llena la pila ni
+   * dispara un 'cuando' con un valor que ya cambió. */
   function revisarEventos() {
+    /* Una revisión a medio evaluar ya leyó el valor anterior: se descarta. */
+    pila.forEach((m) => { if (m.clase === 'evento' && m.fase === 1) m.obsoleto = true; });
+    const pendientes = new Set(pila.filter((m) => m.clase === 'evento' && m.fase === 0).map((m) => m.n));
     Object.keys(eventos).map(Number).sort((a, b) => b - a)
-      .forEach((n) => { if (eventos[n].activo) pila.push({ clase: 'evento', n, fase: 0 }); });
+      .forEach((n) => { if (eventos[n].activo && !pendientes.has(n)) pila.push({ clase: 'evento', n, fase: 0 }); });
   }
 
   function ejecutarTodo() {
@@ -1307,6 +1310,14 @@ const Simulador = (() => {
     }
 
     $('plano').innerHTML = html || vacio('El programa no declara pisos ni espacios.');
+
+    /* En la vista 3D, los sensores también se cambian desde esta barra (o con clic en el edificio). */
+    const sensores = Object.values(dispositivos).filter((d) => d.simbolo.tipo === 'sensor');
+    $('sensores3d').innerHTML = sensores.length
+      ? `<div class="sensores3d-titulo">Sensores <span class="ayuda">(muévalos aquí o haga clic en el sensor dentro del edificio)</span></div>
+         <div class="aparatos">${sensores.map(htmlAparato).join('')}</div>`
+      : '';
+
     Object.values(dispositivos).forEach((d) => actualizarAparato(d, false));
   }
 
@@ -1335,8 +1346,11 @@ const Simulador = (() => {
 
   function actualizarAparato(d, resaltar) {
     notificar('cambio', d);
-    const elemento = document.querySelector(`.aparato[data-id="${d.simbolo.id}"]`);
-    if (!elemento) return;
+    /* Un sensor aparece dos veces: en el plano y en la barra de sensores de la vista 3D. */
+    document.querySelectorAll(`.aparato[data-id="${d.simbolo.id}"]`).forEach((elemento) => dibujarAparato(d, elemento, resaltar));
+  }
+
+  function dibujarAparato(d, elemento, resaltar) {
     const s = d.simbolo;
     const activo = s.tipo === 'camara' ? d.activa : s.tipo === 'puerta' ? d.abierta : d.encendido;
 
@@ -1369,18 +1383,20 @@ const Simulador = (() => {
     return d.valor === alto ? bajo : alto;
   }
 
-  $('plano').addEventListener('input', (e) => {
-    const deslizador = e.target.closest('[data-sensor]');
-    if (deslizador) cambiarSensor(+deslizador.dataset.sensor, +deslizador.value);
-  });
+  for (const contenedor of [$('plano'), $('sensores3d')]) {
+    contenedor.addEventListener('input', (e) => {
+      const deslizador = e.target.closest('[data-sensor]');
+      if (deslizador) cambiarSensor(+deslizador.dataset.sensor, +deslizador.value);
+    });
 
-  $('plano').addEventListener('click', (e) => {
-    const boton = e.target.closest('[data-alternar]');
-    if (boton) {
-      const d = dispositivos[+boton.dataset.alternar];
-      cambiarSensor(d.simbolo.id, otroValor(d));
-    }
-  });
+    contenedor.addEventListener('click', (e) => {
+      const boton = e.target.closest('[data-alternar]');
+      if (boton) {
+        const d = dispositivos[+boton.dataset.alternar];
+        cambiarSensor(d.simbolo.id, otroValor(d));
+      }
+    });
+  }
 
   $('sim-ejecutar').addEventListener('click', ejecutarTodo);
   $('sim-paso').addEventListener('click', pasoManual);
@@ -1394,12 +1410,25 @@ const Simulador = (() => {
    * Control manual, como un interruptor en la pared: cambia el dispositivo
    * sin pasar por el programa (el ESP32 tampoco se entera).
    */
+  /* Igual que en la placa: velocidad 1..5 enciende a esa velocidad; 0 apaga
+   * y guarda la velocidad anterior para el próximo 'encender'. */
+  function cambiarVelocidad(d, nuevo, linea) {
+    const v = Math.min(5, Math.max(0, Math.round(nuevo)));
+    if (v === 0) {
+      accion(d, 'apagar', linea);
+      return;
+    }
+    d.velocidad = v;
+    d.encendido = true;
+    avisar(d, `encendido, velocidad ${v}`, linea);
+  }
+
   function accionManual(id, nombreAccion, valorVelocidad = null) {
     const d = dispositivos[id];
     if (!d) return;
     if (nombreAccion === 'velocidad') {
-      d.velocidad = Math.min(5, Math.max(0, Math.round(valorVelocidad)));
-      avisar(d, `velocidad ${d.velocidad} (manual)`, null);
+      cambiarVelocidad(d, valorVelocidad, null);
+      escribir('  ↳ cambio manual', 'sistema');
     } else {
       accion(d, nombreAccion, null);
       escribir('  ↳ cambio manual', 'sistema');
@@ -1561,6 +1590,8 @@ $('destino').addEventListener('change', () => {
  */
 
 function abrirPestana(nombrePestana) {
+  /* Las pestañas ocultas (Símbolos, Intermedio, Pines) no se abren: se vuelve a Resumen. */
+  if (document.querySelector(`.pestanas button[data-pestana="${nombrePestana}"]`)?.hidden) nombrePestana = 'resumen';
   document.querySelectorAll('.pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.pestana === nombrePestana));
   document.querySelectorAll('.pagina').forEach((p) => p.classList.toggle('activa', p.id === 'pagina-' + nombrePestana));
   localStorage.setItem('domus.pestana', nombrePestana);
@@ -1735,7 +1766,7 @@ function cargarEjemplo(e) {
   localStorage.setItem(clavePines(), textoPines.value);
   validarPines();
 
-  cargarCodigo(e.codigo, e.titulo.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
+  cargarCodigo(e.codigo, e.titulo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''));
 
   $('nota-titulo').textContent = `${e.grupo}: ${e.titulo}`;
   $('nota-texto').textContent = e.explicacion;
@@ -1788,6 +1819,9 @@ $('dialogo-manual').addEventListener('click', (ev) => {
 
 $('nuevo').addEventListener('click', () => {
   if (puedeReemplazar()) {
+    textoPines.value = '';
+    localStorage.setItem(clavePines(), '');
+    validarPines();
     cargarCodigo(PROGRAMA_NUEVO, 'programa');
     aviso('Programa nuevo');
   }
